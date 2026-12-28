@@ -14,7 +14,7 @@ const MAX_ROUTE = 1_500_000
 const MAX_SNAP = 20_000 // OSRM rattache un point en pleine mer à une route parfois à des milliers de km
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_POINTS = 50_000
-const TIMEOUT = 8000
+const TIMEOUT = 20_000 // réseau lent ; l'app, elle, attend 30 s
 const USER_AGENT = 'a2urbex/1.0 (https://a2urbex.com)'
 
 const R = 6_371_000
