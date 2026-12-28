@@ -748,7 +748,7 @@ const ACTIVITY_GROUPS: Record<string, string[]> = {
   accounts: ['session', 'login', 'register', 'password_forgot', 'password_reset', 'password_change', 'profile_update'],
   spots: ['location_add', 'location_edit', 'location_delete', 'location_status', 'note_save', 'note_delete'],
   social: ['list_create', 'list_delete', 'list_leave', 'list_add', 'list_remove', 'list_add_many', 'list_share', 'list_unshare', 'list_invite', 'friend_request', 'friend_accept', 'friend_decline', 'friend_cancel', 'friend_remove'],
-  admin: ['admin_action', 'admin_roles', 'admin_approve', 'admin_suspend', 'admin_user_delete', 'backup_download'],
+  admin: ['admin_action', 'admin_roles', 'admin_approve', 'admin_suspend', 'admin_reject', 'admin_user_delete', 'backup_download'],
   // onglet à part, jamais dans le fil principal
   security: SECURITY_ACTIONS,
 }

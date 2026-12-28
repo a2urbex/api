@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 
 import utils from '@core/utils'
 import dao from 'dao'
+import { PENDING } from 'service/roles'
 
 import { authMiddleware } from 'service/middleware'
 import userService from 'service/user'
@@ -118,12 +119,14 @@ friend.post('/:id', async (c) => {
   if (isFriend === 'friend') throw new HTTPException(409, { message: 'Already friend' })
   if (isFriend === 'pending') throw new HTTPException(409, { message: 'Pending request already exist' })
 
+  const target = await dao.user.get(friendId)
+  if (!target || Number(target.pending) === PENDING.REJECTED) throw new HTTPException(404, { message: 'User not found' })
+
   const isFriend2 = await dao.friend.isFriend(friendId, user.id)
   if (isFriend2 === 'pending') await dao.friend.enableFriend(friendId, user.id)
 
   await dao.friend.addFriend(user.id, friendId, isFriend2 !== 'pending')
-  const other = await dao.user.get(friendId)
-  logActivity(c, user.id, isFriend2 === 'pending' ? 'friend_accept' : 'friend_request', { type: 'user', id: friendId, label: other?.username })
+  logActivity(c, user.id, isFriend2 === 'pending' ? 'friend_accept' : 'friend_request', { type: 'user', id: friendId, label: target.username })
 
   return c.json({ friend: isFriend2 === 'pending' })
 })

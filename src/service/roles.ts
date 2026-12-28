@@ -6,6 +6,9 @@ import dao from 'dao'
 const TTL = 15000
 const cache = new Map<number, { roles: string[]; tv: number; at: number }>()
 
+// user.pending : 0 approuvé · 1 en attente · 2 refusé (connexion bloquée, réversible en approuvant)
+export const PENDING = { APPROVED: 0, WAITING: 1, REJECTED: 2 }
+
 const parse = (roles: any): string[] => {
   if (Array.isArray(roles)) return roles
   try {
@@ -21,6 +24,8 @@ export const currentSession = async (userId: number): Promise<{ roles: string[];
   if (hit && Date.now() - hit.at < TTL) return hit
   const row = await dao.user.getRoles(userId)
   if (!row) throw new HTTPException(401, { message: 'Unknown user' })
+  // demande d'accès refusée : plus aucune session
+  if (Number(row.pending) === PENDING.REJECTED) throw new HTTPException(401, { message: 'Session expired' })
   const entry = { roles: parse(row.roles), tv: Number(row.token_version) || 0, at: Date.now() }
   cache.set(userId, entry)
   return entry

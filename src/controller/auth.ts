@@ -12,7 +12,7 @@ import { limitByIp, limitByEmail } from 'service/rateLimit'
 
 const MIN15 = 15 * 60 * 1000
 const HOUR = 60 * 60 * 1000
-import { invalidateRoles } from 'service/roles'
+import { invalidateRoles, PENDING } from 'service/roles'
 import { logActivity, markSession } from 'service/activity'
 import { noteLoginFailure } from 'service/security'
 
@@ -51,6 +51,12 @@ auth.post('/login', limitByIp('login', 30, MIN15), async (c) => {
     logActivity(c, exist.id, 'login_failed', null, { why: 'wrong password' })
     noteLoginFailure(c, email)
     throw new HTTPException(403, { message: 'Invalid password.' })
+  }
+
+  // vérifié après le mot de passe : le refus n'est révélé qu'au titulaire du compte
+  if (Number(exist.pending) === PENDING.REJECTED) {
+    logActivity(c, exist.id, 'login_failed', null, { why: 'access declined' })
+    throw new HTTPException(403, { message: 'Your access request was declined.' })
   }
 
   logActivity(c, exist.id, 'login', null, keepMeLoggedIn ? { keep: true } : null)

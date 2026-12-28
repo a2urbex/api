@@ -5,9 +5,8 @@ import dao from 'dao'
 import utils from '@core/utils'
 import config from 'config'
 
-import { authMiddleware, getUser, locationMiddleware } from 'service/middleware'
+import { authMiddleware, optionalUser, locationMiddleware } from 'service/middleware'
 import locationService from 'service/location'
-import { currentRoles } from 'service/roles'
 import geocoderService from 'service/geocoder'
 import { logActivity } from 'service/activity'
 
@@ -22,9 +21,8 @@ const location = new Hono<{ Bindings: Bindings; Variables: Variables }>()
  * @returns {Location}
  */
 location.get('/:id{[0-9a-z]{24,}}', async (c) => {
-  const user: any = getUser(c)
-  // route publique : les rôles du jeton peuvent être anciens, on relit ceux de la base (statut vu par un admin)
-  if (user) user.roles = await currentRoles(user.id).catch(() => [])
+  // route publique : rôles relus en base (statut vu par un admin), session révoquée = visiteur
+  const user: any = await optionalUser(c)
   const encryptedId = c.req.param('id')
   const id = parseInt(utils.decrypt(encryptedId, 'location'))
 

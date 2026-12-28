@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 
 import dao from 'dao'
-import { invalidateRoles } from 'service/roles'
+import { invalidateRoles, PENDING } from 'service/roles'
 import utils from '@core/utils'
 import config from 'config'
 import userService from 'service/user'
@@ -18,7 +18,8 @@ user.get('/', async (c) => {
   const users = await dao.user.getAll()
 
   // Non-admin : seulement le profil public (jamais l'email, les rôles ni l'état du compte)
-  const formattedUsers = users.map(({ last_active_at, email, ...user }: any) => {
+  // les comptes refusés ne sont visibles que des admins
+  const formattedUsers = users.filter((u: any) => isAdmin || Number(u.pending) !== PENDING.REJECTED).map(({ last_active_at, email, ...user }: any) => {
     const roles = JSON.parse(user.roles)
     const pending = Number(user.pending)
     const base = userService.formatUser(user)
@@ -79,7 +80,8 @@ user.put('/:id/approve', async (c) => {
 
   await dao.user.updateRoles(userId, roles)
   invalidateRoles(userId)
-  await dao.user.updatePending(userId, 0)
+  await dao.user.updatePending(userId, PENDING.APPROVED)
+  invalidateRoles(userId)
   await mailService.accessGranted(target.email, target.username, config.frontUrl)
   logActivity(c, currentUser.id, 'admin_approve', { type: 'user', id: userId, label: target.username }, { roles })
 
@@ -97,12 +99,17 @@ user.put('/:id/pending', async (c) => {
   const userId = parseInt(utils.decrypt(encryptedId, 'user'))
   const { pending } = await c.req.json()
 
-  if (pending !== 0 && pending !== 1) {
-    throw new HTTPException(400, { message: 'Pending must be 0 or 1' })
+  if (!Object.values(PENDING).includes(pending)) {
+    throw new HTTPException(400, { message: 'Pending must be 0, 1 or 2' })
+  }
+  if (pending === PENDING.REJECTED && userId === currentUser.id) {
+    throw new HTTPException(400, { message: 'You cannot decline your own account' })
   }
 
   await dao.user.updatePending(userId, pending)
-  logActivity(c, currentUser.id, pending ? 'admin_suspend' : 'admin_approve', { type: 'user', id: userId, label: (await dao.user.get(userId))?.username })
+  invalidateRoles(userId)
+  const action = pending === PENDING.REJECTED ? 'admin_reject' : pending === PENDING.WAITING ? 'admin_suspend' : 'admin_approve'
+  logActivity(c, currentUser.id, action, { type: 'user', id: userId, label: (await dao.user.get(userId))?.username })
   return c.json({ message: 'User pending status updated successfully' })
 })
 

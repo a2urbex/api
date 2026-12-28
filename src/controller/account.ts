@@ -7,8 +7,8 @@ import dao from 'dao'
 import utils from '@core/utils'
 import config from 'config'
 
-import { authMiddleware, getUser } from 'service/middleware'
-import { currentRoles, invalidateRoles } from 'service/roles'
+import { authMiddleware, optionalUser } from 'service/middleware'
+import { invalidateRoles, PENDING } from 'service/roles'
 import geocoderService from 'service/geocoder'
 import { countryFromIp } from 'service/ipCountry'
 import { logActivity } from 'service/activity'
@@ -24,7 +24,7 @@ const account = new Hono<{ Bindings: Bindings; Variables: Variables }>()
  * @returns {} -- see return c.json() below
  */
 account.get('/:id{[0-9a-z]{24,}}', async (c) => {
-  const user = getUser(c)
+  const user: any = await optionalUser(c)
   const encryptedId = c.req.param('id')
   const id = parseInt(utils.decrypt(encryptedId, 'user'))
 
@@ -36,8 +36,9 @@ account.get('/:id{[0-9a-z]{24,}}', async (c) => {
 
   // « En ligne / vu il y a » : masqué si la personne l'a choisi, sauf pour elle-même et les admins
   const isSelf = user?.id === id
-  const viewer = user ? { ...user, roles: await currentRoles(user.id).catch(() => []) } : null
+  const viewer = user
   const viewerIsAdmin = viewer ? utils.isAdmin(viewer) : false
+  if (Number(userData.pending) === PENDING.REJECTED && !viewerIsAdmin) throw new HTTPException(404, { message: 'User not found' })
 
   // Photos : mêmes règles que la carte (soi, amis, superuser) ; visiteur anonyme : aucune
   const canSeeSpots = !!viewer && (isSelf || isFriend === 'friend' || utils.isSuperUser(viewer))

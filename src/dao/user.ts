@@ -6,12 +6,12 @@ const user = {
   },
 
   get: (id: number) => {
-    const sql = `SELECT id, email, username, about, youtube, tiktok, instagram, image, banner, roles, last_active_at, hide_activity FROM user WHERE id = ?`
+    const sql = `SELECT id, email, username, about, youtube, tiktok, instagram, image, banner, roles, last_active_at, hide_activity, pending FROM user WHERE id = ?`
     return db.query(sql, [id], 0)
   },
 
   exist: (email: string) => {
-    const sql = `SELECT id, email, password, roles, old, username FROM user WHERE email = ?`
+    const sql = `SELECT id, email, password, roles, old, username, pending FROM user WHERE email = ?`
     return db.query(sql, [email], 0)
   },
 
@@ -28,12 +28,12 @@ const user = {
 
   getFavoriteSearch: (ids: number[], str: string) => {
     if (!ids.length) ids.push(0)
-    const sql = `SELECT id, username, image FROM user WHERE id IN (?) AND username LIKE ? LIMIT 10`
+    const sql = `SELECT id, username, image FROM user WHERE id IN (?) AND username LIKE ? AND COALESCE(pending, 0) <> 2 LIMIT 10`
     return db.query(sql, [ids, `%${str}%`])
   },
   getFriendSearch: (ids: number[], str: string) => {
     if (!ids.length) ids.push(0)
-    const sql = `SELECT id, username, image FROM user WHERE id NOT IN (?) AND username LIKE ? LIMIT 10`
+    const sql = `SELECT id, username, image FROM user WHERE id NOT IN (?) AND username LIKE ? AND COALESCE(pending, 0) <> 2 LIMIT 10`
     return db.query(sql, [ids, `%${str}%`])
   },
 
@@ -67,7 +67,7 @@ const user = {
   },
 
   getRoles: (id: number) => {
-    const sql = `SELECT roles, token_version FROM user WHERE id = ?`
+    const sql = `SELECT roles, token_version, pending FROM user WHERE id = ?`
     return db.query(sql, [id], 0)
   },
 

@@ -55,6 +55,19 @@ const getUser = (c: Context, error = false) => {
   }
 }
 
+// Routes publiques : l'utilisateur si sa session est encore valable (rôles relus en base), sinon null (visiteur)
+const optionalUser = async (c: Context) => {
+  const user: any = getUser(c)
+  if (!user) return null
+  const session = await currentSession(user.id).catch((e) => {
+    // session refusée = visiteur ; une panne de base reste une erreur
+    if (e instanceof HTTPException && e.status === 401) return null
+    throw e
+  })
+  if (!session || (user.tv || 0) !== session.tv) return null
+  return { ...user, roles: session.roles }
+}
+
 // LOCATION
 const locationMiddleware = createMiddleware(async (c, next) => {
   const user = c.get('user')
@@ -103,6 +116,7 @@ export {
   ticketMiddleware,
   adminMiddleware,
   getUser,
+  optionalUser,
   locationMiddleware,
   favoriteMiddleware,
 }

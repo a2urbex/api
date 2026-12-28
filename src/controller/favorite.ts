@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception'
 import dao from 'dao'
 import utils from '@core/utils'
 
-import { authMiddleware, favoriteMiddleware, getUser } from 'service/middleware'
+import { authMiddleware, favoriteMiddleware, optionalUser } from 'service/middleware'
 import locationService from 'service/location'
 import userService from 'service/user'
 import { logActivity } from 'service/activity'
@@ -20,7 +20,7 @@ const favorite = new Hono<{ Bindings: Bindings; Variables: Variables }>()
  * @returns {{name: string, count: number, list: Location[]}}
  */
 favorite.get('/:id{[0-9a-z]{24,}}', async (c) => {
-  const user = getUser(c)
+  const user: any = await optionalUser(c)
   const encryptedId = c.req.param('id')
   const id = parseInt(utils.decrypt(encryptedId, 'favorite'))
 
