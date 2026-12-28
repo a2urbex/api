@@ -122,15 +122,17 @@ location.get('/filter', async (c) => {
  * body @param {number[]} countries - Optional - Countries ids
  * body @param {string[]} sources - Optional - Sources names
  * body @param {string[]} excludedSources - Optional - Sources names to leave out
+ * body @param {string[]} statuses - Optional - unvisited, valid, invalid
+ * body @param {string[]} ratings - Optional - amazing, nice, meh, empty
  *
  * @returns {{count: number, list: Location[]}}
  */
 location.post('/p/:page{[0-9]+}', async (c) => {
   const user = c.get('user')
   const page = parseInt(c.req.param('page'))
-  const { string, categories, countries, sources, excludedSources, showInvalid } = await c.req.json()
+  const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings } = await c.req.json()
 
-  const data = await locationService.getLocations(user, { string, categories, countries, sources, excludedSources, showInvalid, page })
+  const data = await locationService.getLocations(user, { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, page })
   return c.json(data)
 })
 
