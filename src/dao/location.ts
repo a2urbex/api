@@ -244,7 +244,7 @@ const location = {
       extraParams.push(source)
     }
     const extra = extraSql.length ? ', ' + extraSql.join(', ') : ''
-    const sql = `UPDATE location SET name = ?, description = ?, lat = ?, lon = ?, category_id = ?${extra} WHERE id = ?`
+    const sql = `UPDATE location SET name = ?, description = COALESCE(NULLIF(?, ''), description), lat = ?, lon = ?, category_id = COALESCE(?, category_id)${extra} WHERE id = ?`
     return db.query(sql, [name, description, lat, lon, categoryId, ...extraParams, id])
   },
 
