@@ -14,6 +14,8 @@ export default class Db {
       password: this.opts.password,
       connectionLimit: this.opts.connectionLimit,
       port: this.opts.port,
+      // un objet JSON passé en paramètre ne doit jamais devenir `col` = valeur (contournement des WHERE)
+      stringifyObjects: true,
     })
 
     console.log(`mysql pool created ${this.opts.host}:${this.opts.port}, ${this.opts.user}`)

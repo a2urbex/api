@@ -16,13 +16,14 @@ user.get('/', async (c) => {
   const isAdmin = utils.isAdmin(c.get('user'))
   const users = await dao.user.getAll()
 
-  const formattedUsers = users.map(({ last_active_at, ...user }: any) => ({
-    ...userService.formatUser(user),
-    roles: JSON.parse(user.roles),
-    pending: Number(user.pending),
-    // activité : réservée aux admins
-    ...(isAdmin && { lastActiveAt: last_active_at }),
-  }))
+  // Non-admin : seulement le profil public (jamais l'email, les rôles ni l'état du compte)
+  const formattedUsers = users.map(({ last_active_at, email, ...user }: any) => {
+    const roles = JSON.parse(user.roles)
+    const pending = Number(user.pending)
+    const base = userService.formatUser(user)
+    if (!isAdmin) return { id: base.id, username: base.username, image: base.image }
+    return { ...base, email, roles, pending, lastActiveAt: last_active_at }
+  })
 
   return c.json(formattedUsers)
 })
