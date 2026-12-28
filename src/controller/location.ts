@@ -130,6 +130,8 @@ location.get('/filter', async (c) => {
 location.post('/p/:page{[0-9]+}', async (c) => {
   const user = c.get('user')
   const page = parseInt(c.req.param('page'))
+  // page 0 = pas de LIMIT dans la requête, donc toute la base d'un coup
+  if (page < 1) throw new HTTPException(400, { message: 'Invalid page' })
   const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings } = await c.req.json()
 
   const data = await locationService.getLocations(user, { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, page })
@@ -152,10 +154,12 @@ location.post('/map', async (c) => {
   const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo, zone } = await c.req.json()
 
   // Garde-fou : jamais toute la base sur la carte. Sans pays ni zone dessinée, on ne renvoie rien.
-  if (!(Array.isArray(countries) && countries.length) && !zone) return c.json({ list: [], needsCountry: true })
+  // La zone doit être valide : un simple `zone: {}` ne dispense pas du pays.
+  const area = locationService.parseZone(zone)
+  if (!(Array.isArray(countries) && countries.length) && !area) return c.json({ list: [], needsCountry: true })
 
   const filters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
-  const data = await locationService.getLocations(user, filters, false, locationService.parseZone(zone))
+  const data = await locationService.getLocations(user, filters, false, area)
   return c.json(data)
 })
 
