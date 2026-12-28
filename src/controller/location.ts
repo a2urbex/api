@@ -49,6 +49,43 @@ location.get('/count', async (c) => {
 location.use(authMiddleware)
 
 /**
+ * GET /location/nearby
+ * @description Spots already on the map close to a position (duplicate check before adding one).
+ * Only spots the user can see (own + friends, all for a superuser).
+ *
+ * query @param {number} lat
+ * query @param {number} lon
+ * query @param {number} radius - Optional - metres, default 100, max 500
+ * @returns {{ id: string, name: string, distance: number, image: string | null }[]}
+ */
+location.get('/nearby', async (c) => {
+  const user = c.get('user')
+  const lat = Number(c.req.query('lat'))
+  const lon = Number(c.req.query('lon'))
+  const radius = Math.min(500, Math.max(10, Number(c.req.query('radius')) || 100))
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HTTPException(400, { message: 'Invalid position' })
+
+  const dLat = radius / 111_320
+  const dLon = radius / (111_320 * Math.max(0.01, Math.cos((lat * Math.PI) / 180)))
+  const owners = utils.isSuperUser(user) ? null : [user.id, ...(await dao.friend.getUserFriends(user.id))]
+  const rows: any[] = (await dao.location.findVisibleNear(lat, lon, dLat, dLon, owners)) || []
+
+  // distance à vol d'oiseau (haversine)
+  const R = 6_371_000
+  const rad = (d: number) => (d * Math.PI) / 180
+  const dist = (a: number, b: number) => {
+    const x = Math.sin(rad(a - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(a)) * Math.sin(rad(b - lon) / 2) ** 2
+    return Math.round(2 * R * Math.asin(Math.sqrt(x)))
+  }
+  const list = rows
+    .map((r) => ({ id: utils.encrypt(r.id.toString(), 'location'), name: r.name, distance: dist(Number(r.lat), Number(r.lon)), image: utils.getImageUrl(r.image) || null }))
+    .filter((r) => r.distance <= radius)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 3)
+  return c.json(list)
+})
+
+/**
  * GET /location/filter
  * @description Get all filters for search
  *

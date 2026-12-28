@@ -50,4 +50,7 @@ export const pruneActivity = async () => {
   const days = Math.max(30, Number(process.env.ACTIVITY_KEEP_DAYS) || 365)
   const res: any = await dao.activity.prune(days)
   console.log(`[activity] pruned ${res?.affectedRows ?? 0} rows older than ${days} days`)
+  // erreurs de l'app : résolues depuis 30 jours ou plus vues depuis 90 jours
+  const errors: any = await dao.clientError.prune().catch(() => null)
+  if (errors?.affectedRows) console.log(`[client-error] pruned ${errors.affectedRows} rows`)
 }

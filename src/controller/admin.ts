@@ -45,7 +45,7 @@ admin.use('*', async (c, next) => {
   await next()
   if (c.req.method === 'GET' || c.res.status >= 400) return
   const path = c.req.path
-  if (path.startsWith('/admin/backups') || path === '/admin/stream-ticket') return
+  if (path.startsWith('/admin/backups') || path.startsWith('/admin/client-errors') || path === '/admin/stream-ticket') return
   const user = c.get('user') as any
   if (!user) return
   const hit = ADMIN_ACTIONS.find(([re]) => re.test(path))
@@ -847,6 +847,39 @@ admin.post('/backups/file/:name', authMiddleware, adminMiddleware, async (c) => 
   if (!file) throw new HTTPException(404, { message: 'Backup not found' })
   await confirmDownload(c, name)
   return sendFile(c, fs.createReadStream(file), name, 'application/gzip', fs.statSync(file).size)
+})
+
+/**
+ * GET /admin/client-errors
+ * @description JavaScript errors reported by the app, most recent first
+ * query @param {string} state - Optional - open (default) | resolved
+ */
+admin.get('/client-errors', authMiddleware, adminMiddleware, async (c) => {
+  const rows: any[] = (await dao.clientError.list(c.req.query('state') === 'resolved')) || []
+  const list = rows.map(({ lastUserId, ...r }) => ({ ...r, standalone: !!r.standalone, lastUserId: lastUserId ? utils.encrypt(lastUserId.toString(), 'user') : null }))
+  return c.json({ list })
+})
+
+/**
+ * POST /admin/client-errors/resolve
+ * @description Mark errors as resolved (they reopen if they happen again)
+ * body @param {number} id - Optional - one error, otherwise all open ones
+ */
+admin.post('/client-errors/resolve', authMiddleware, adminMiddleware, async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const id = Number(body?.id)
+  if (Number.isInteger(id) && id > 0) await dao.clientError.resolve(id)
+  else await dao.clientError.resolveAll()
+  return c.json(null)
+})
+
+/**
+ * DELETE /admin/client-errors/resolved
+ * @description Delete resolved errors
+ */
+admin.delete('/client-errors/resolved', authMiddleware, adminMiddleware, async (c) => {
+  await dao.clientError.deleteResolved()
+  return c.json(null)
 })
 
 export default admin

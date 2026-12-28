@@ -1,5 +1,6 @@
 import activity from './activity'
 import category from './category'
+import clientError from './clientError'
 import country from './country'
 import dedup from './dedup'
 import exploration from './exploration'
@@ -17,6 +18,7 @@ import push from './push'
 export default {
   activity,
   category,
+  clientError,
   country,
   dedup,
   exploration,

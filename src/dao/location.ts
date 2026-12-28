@@ -200,6 +200,19 @@ const location = {
     return (rows || []).map((r: any) => r.id)
   },
 
+  // points visibles dans un carré autour d'une position (doublons à l'ajout), limités aux propriétaires donnés (null = tous)
+  findVisibleNear: (lat: number, lon: number, deltaLat: number, deltaLon: number, owners: number[] | null) => {
+    if (owners && !owners.length) return Promise.resolve([])
+    const sql = `SELECT l.id, l.name, l.lat, l.lon, l.image
+                 FROM location l
+                 WHERE l.lat BETWEEN ? AND ? AND l.lon BETWEEN ? AND ?
+                   AND l.dedup_removed_at IS NULL${owners ? ' AND l.user_id IN (?)' : ''}
+                 LIMIT 50`
+    const params: any[] = [lat - deltaLat, lat + deltaLat, lon - deltaLon, lon + deltaLon]
+    if (owners) params.push(owners)
+    return db.query(sql, params)
+  },
+
   findNearbyByName: (name: string, lat: number, lon: number, deltaDeg: number = 0.0005) => {
     const sql = `SELECT id FROM location
                  WHERE name = ?

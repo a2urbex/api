@@ -18,6 +18,7 @@ import user from 'controller/user'
 import admin from 'controller/admin'
 import exploration from 'controller/exploration'
 import push from 'controller/push'
+import clientError from 'controller/clientError'
 import { startScheduler } from 'service/scheduler'
 import { watchResponse } from 'service/security'
 
@@ -99,6 +100,7 @@ app.route('/users', user)
 app.route('/admin', admin)
 app.route('/exploration', exploration)
 app.route('/push', push)
+app.route('/client-error', clientError)
 
 // Daily automatic runs at random times (Pinterest, importers, then dedup in the evening)
 startScheduler()
