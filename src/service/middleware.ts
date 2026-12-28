@@ -20,9 +20,19 @@ const touchActive = (userId: number) => {
   dao.user.touchActive(userId).catch(() => {})
 }
 
+// Bun 1.1 perd le corps d'une requête qu'on ne lit qu'après une attente (ici, la session relue en base) :
+// la requête reste alors figée, sans erreur. On le lit donc d'abord ; Hono le garde pour la route.
+const readBody = async (c: Context) => {
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return
+  const form = /multipart\/form-data|x-www-form-urlencoded/i.test(c.req.header('content-type') || '')
+  // corps illisible : c'est la route qui répond
+  await (form ? c.req.formData() : c.req.text()).catch(() => {})
+}
+
 // AUTH
 const authMiddleware = createMiddleware(async (c, next) => {
   const user: any = getUser(c, true)
+  await readBody(c)
   const session = await currentSession(user.id)
   // jeton émis avant le dernier changement de mot de passe : session révoquée
   if ((user.tv || 0) !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
