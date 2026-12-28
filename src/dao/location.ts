@@ -75,6 +75,16 @@ const location = {
       params.push(filters.bbox[0], filters.bbox[2], filters.bbox[1], filters.bbox[3])
     }
 
+    if (filters.boxes?.length) {
+      WHERE += ` AND (${filters.boxes.map(() => '(l.lat BETWEEN ? AND ? AND l.lon BETWEEN ? AND ?)').join(' OR ')})`
+      for (const b of filters.boxes) params.push(b[0], b[2], b[1], b[3])
+    }
+
+    if (filters.ids) {
+      WHERE += ' AND l.id IN (?)'
+      params.push(filters.ids.length ? filters.ids : [0])
+    }
+
     if (filters.statuses?.length) {
       WHERE += ` AND ${eff('status')} IN (?)`
       params.push(filters.statuses)
@@ -149,6 +159,14 @@ const location = {
     `
 
     return db.query(sql, [userId, ...joinParams, ...params])
+  },
+
+  // Identifiants et positions seulement : présélection avant un calcul de distance
+  getPositions: (filters: SearchFilters): Promise<{ id: number; lat: number; lon: number }[]> => {
+    const [WHERE, params] = location.getFilters(filters)
+    const [JOIN, joinParams] = statusJoin(filters.statusScope)
+    const sql = `SELECT l.id, l.lat, l.lon FROM location l ${JOIN} WHERE 1 ${WHERE} AND l.lat IS NOT NULL AND l.lon IS NOT NULL AND l.dedup_removed_at IS NULL`
+    return db.query(sql, [...joinParams, ...params])
   },
 
   getCount: (filters: SearchFilters) => {

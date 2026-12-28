@@ -9,6 +9,8 @@ import { authMiddleware, optionalUser, locationMiddleware } from 'service/middle
 import locationService from 'service/location'
 import geocoderService from 'service/geocoder'
 import { logActivity } from 'service/activity'
+import { getRoute, parseRouteInput } from 'service/route'
+import { hit } from 'service/rateLimit'
 
 const location = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -161,6 +163,28 @@ location.post('/map', async (c) => {
   const filters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
   const data = await locationService.getLocations(user, filters, false, area)
   return c.json(data)
+})
+
+/**
+ * POST /location/route
+ * @description Spots within a distance of the driving route between two places, in route order.
+ * Same filters as /map, except countries: every country on the way is included.
+ *
+ * body @param {{ lat: number, lon: number }} from
+ * body @param {{ lat: number, lon: number }} to
+ * body @param {number} radiusKm - 1 to 50, straight-line distance to the route
+ *
+ * @returns {{count: number, truncated: boolean, route: { points: [number, number][], distanceM: number }, list: Location[]}}
+ */
+location.post('/route', async (c) => {
+  const user = c.get('user')
+  const body = await c.req.json().catch(() => null)
+  const { from, to, radius } = parseRouteInput(body)
+  hit(`route:search:${user.id}`, 60, 10 * 60_000)
+
+  const { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo } = body
+  const route = await getRoute(user.id, from, to)
+  return c.json(await locationService.getAlongRoute(user, { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }, route, radius))
 })
 
 /**
