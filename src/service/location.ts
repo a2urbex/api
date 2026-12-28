@@ -65,13 +65,13 @@ const locationService = {
       filters.bbox = zoneBbox(zone)
       delete filters.page
       const rows = (await dao.location.getList(filters, user?.id)).filter((l: any) => inZone(zone, l.lat, l.lon))
-      return { count: rows.length, list: rows.map((item: any) => locationService.formatLocation(item)) }
+      return { count: rows.length, list: rows.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
     }
 
     const count = await dao.location.getCount(filters)
     const list = await dao.location.getList(filters, user?.id)
 
-    return { count: count.total, list: list.map((item: any) => locationService.formatLocation(item)) }
+    return { count: count.total, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
   },
 
   parseZone: (zone: any): Zone | null => {
@@ -86,7 +86,15 @@ const locationService = {
     return null
   },
 
-  formatLocation: (item: any) => {
+  /** scope (statusScope) : qui la personne a le droit de suivre ; sert à masquer l'auteur d'un spot au profil privé */
+  formatLocation: (item: any, scope: number[] | 'all' = []) => {
+    // Profil privé : l'auteur n'est montré qu'à lui-même, à ses amis et aux admins (l'id seul suffirait à recouper ses spots)
+    if (Number(item.ownerPrivate) && scope !== 'all' && !scope.includes(item.userId)) {
+      item.userId = item.userUsername = item.userImage = null
+      item.contributorHidden = true
+    }
+    delete item.ownerPrivate
+
     item.id = utils.encrypt(item.id.toString(), 'location')
     item.fids = item.fids?.split(',').map((fid: number) => utils.encrypt(fid.toString(), 'favorite'))
     item.image = utils.getImageUrl(item.image)

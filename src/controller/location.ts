@@ -26,8 +26,9 @@ location.get('/:id{[0-9a-z]{24,}}', async (c) => {
   const encryptedId = c.req.param('id')
   const id = parseInt(utils.decrypt(encryptedId, 'location'))
 
-  const item = await dao.location.get(id, user?.id, await locationService.statusScope(user))
-  return c.json(locationService.formatLocation(item))
+  const scope = await locationService.statusScope(user)
+  const item = await dao.location.get(id, user?.id, scope)
+  return c.json(locationService.formatLocation(item, scope))
 })
 
 /**
@@ -297,8 +298,9 @@ location.post('/:id/visit', async (c) => {
     return c.json({ removed: true })
   }
 
-  const item = await dao.location.get(id, user.id, await locationService.statusScope(user))
-  return c.json(item ? locationService.formatLocation(item) : {})
+  const scope = await locationService.statusScope(user)
+  const item = await dao.location.get(id, user.id, scope)
+  return c.json(item ? locationService.formatLocation(item, scope) : {})
 })
 
 /**
