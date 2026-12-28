@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+import { createJwt } from 'service/session'
 import bcrypt from 'bcrypt'
 
 import dao from 'dao'
@@ -7,7 +8,7 @@ import utils from '@core/utils'
 import config from 'config'
 
 import { authMiddleware, getUser } from 'service/middleware'
-import { currentRoles } from 'service/roles'
+import { currentRoles, invalidateRoles } from 'service/roles'
 import geocoderService from 'service/geocoder'
 import { countryFromIp } from 'service/ipCountry'
 
@@ -138,7 +139,20 @@ account.put('/', async (c) => {
     banner = await utils.saveImage(body.banne, config.path.user)
   }
 
-  await dao.user.update(user.id, body.about, body.youtube, body.tiktok, body.instagram, image, banner)
+  // Liens de profil : une vraie adresse YouTube en https, des pseudos simples pour TikTok et Instagram
+  // (un « javascript:… » dans le lien serait exécuté au clic chez la personne qui visite le profil)
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const youtube = text(body.youtube)
+  if (youtube && !/^https:\/\/((www|m)\.)?(youtube\.com|youtu\.be)\/[^\s"'<>]*$/i.test(youtube)) throw new HTTPException(400, { message: 'Invalid YouTube link' })
+  const handle = (v: unknown, label: string) => {
+    const h = text(v).replace(/^@/, '')
+    if (h && !/^[A-Za-z0-9._]{1,40}$/.test(h)) throw new HTTPException(400, { message: `Invalid ${label} username` })
+    return h
+  }
+  const tiktok = handle(body.tiktok, 'TikTok')
+  const instagram = handle(body.instagram, 'Instagram')
+
+  await dao.user.update(user.id, body.about, youtube, tiktok, instagram, image, banner)
   if (body.hideActivity !== undefined) await dao.user.setHideActivity(user.id, body.hideActivity === 'true')
 
   return c.json({})
@@ -228,8 +242,12 @@ account.put('/password', async (c) => {
 
   const hash = await bcrypt.hash(config.password.secret + body.newPassword, config.password.salt)
   await dao.user.updatePassword(user.id, hash)
+  invalidateRoles(user.id)
 
-  return c.json({})
+  // toutes les autres sessions sont coupées ; celle-ci reçoit un nouveau jeton (même échéance qu'avant)
+  const { token_version } = (await dao.user.getTokenVersion(user.id)) || {}
+  const remaining = Math.max(3600, (user.exp || 0) - Math.floor(Date.now() / 1000))
+  return c.json({ token: createJwt(user.id, user.email, user.roles, remaining, Number(token_version) || 0) })
 })
 
 export default account

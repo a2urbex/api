@@ -65,8 +65,14 @@ const utils = {
     const imgType = utils.getImageExtension(img.type)
     if (!imgType) throw new HTTPException(422, { message: 'Unauthorized image format' })
 
+    if (typeof img?.size === 'number' && img.size > 10 * 1024 * 1024) throw new HTTPException(413, { message: 'File too large' })
     const imgPath = `${path}/${utils.generateRandomString(16)}.${imgType}`
     const buffer = await img.arrayBuffer()
+    // le type annoncé vient du navigateur : on vérifie la signature réelle du fichier (PNG ou JPEG)
+    const b = new Uint8Array(buffer.slice(0, 8))
+    const isPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+    const isJpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+    if (!(imgType === 'png' ? isPng : isJpeg)) throw new HTTPException(422, { message: 'Unauthorized image format' })
 
     try {
       await fs.writeFile(imgPath, buffer)

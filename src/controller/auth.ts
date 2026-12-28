@@ -1,18 +1,24 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import jwt from 'jsonwebtoken'
 import bcrypt from 'bcrypt'
 
 import utils from '@core/utils'
 import config from 'config'
 import dao from 'dao'
 import mailService from 'service/mail'
+import { randomBytes } from 'node:crypto'
+import { createJwt } from 'service/session'
+import { limitByIp, limitByEmail } from 'service/rateLimit'
+
+const MIN15 = 15 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+import { invalidateRoles } from 'service/roles'
+
+// Les champs attendus sont du texte : un objet ou un tableau est refusé avant d'atteindre la base
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 512
 
 const auth = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
-const createJwt = (id: number, email: string, roles = [], duration: number = 3600) => {
-  return jwt.sign({ id, email, roles }, config.jwtSecret, { expiresIn: duration })
-}
 
 /**
  * POST /auth/login
@@ -24,8 +30,11 @@ const createJwt = (id: number, email: string, roles = [], duration: number = 360
  *
  * @returns {{token: string}}
  */
-auth.post('/login', async (c) => {
+// connexion : 30 essais / 15 min par IP, 8 par compte
+auth.post('/login', limitByIp('login', 30, MIN15), async (c) => {
   const { email, password, keepMeLoggedIn } = await c.req.json()
+  if (!isStr(email) || !isStr(password)) throw new HTTPException(400, { message: 'Invalid request' })
+  limitByEmail('login', email, 8, MIN15)
 
   const exist = await dao.user.exist(email)
   if (!exist) throw new HTTPException(404, { message: "User doesn't exist" })
@@ -34,7 +43,8 @@ auth.post('/login', async (c) => {
   const match = await bcrypt.compare(config.password.secret + password, exist.password)
   if (!match) throw new HTTPException(403, { message: 'Invalid password.' })
 
-  return c.json({ token: createJwt(exist.id, email, JSON.parse(exist.roles), keepMeLoggedIn ? 3600 * 24 * 365 : 3600) })
+  const { token_version } = (await dao.user.getTokenVersion(exist.id)) || {}
+  return c.json({ token: createJwt(exist.id, email, JSON.parse(exist.roles), keepMeLoggedIn ? 3600 * 24 * 365 : 3600, Number(token_version) || 0) })
 })
 
 /**
@@ -47,8 +57,10 @@ auth.post('/login', async (c) => {
  *
  * @returns {{token: string}}
  */
-auth.post('/register', async (c) => {
+// inscription : 5 / heure par IP
+auth.post('/register', limitByIp('register', 5, HOUR), async (c) => {
   const { email, password, username } = await c.req.json()
+  if (!isStr(email) || !isStr(password) || !isStr(username)) throw new HTTPException(400, { message: 'Invalid request' })
 
   const verify1 = utils.validator.email(email)
   if (!verify1) throw new HTTPException(400, { message: 'Invalid email' })
@@ -74,13 +86,17 @@ auth.post('/register', async (c) => {
  *
  * body @param {string} email - Email
  */
-auth.post('/password/forgot', async (c) => {
+// mot de passe oublié : 10 / heure par IP, 3 emails / heure par adresse (évite d'inonder une boîte)
+auth.post('/password/forgot', limitByIp('forgot', 10, HOUR), async (c) => {
   const { email } = await c.req.json()
+  if (!isStr(email)) throw new HTTPException(400, { message: 'Invalid request' })
+  limitByEmail('forgot', email, 3, HOUR)
 
   const exist = await dao.user.exist(email)
   if (!exist) throw new HTTPException(404, { message: "User doesn't exist" })
 
-  const token = utils.generateRandomString(24)
+  // jeton imprévisible (Math.random ne l'est pas)
+  const token = randomBytes(24).toString('hex')
   const date = new Date()
   date.setDate(date.getDate() + 1)
 
@@ -99,8 +115,10 @@ auth.post('/password/forgot', async (c) => {
  * body @param {string} token - Token
  * body @param {string} password - Password
  */
-auth.post('/password/reset', async (c) => {
+// réinitialisation : 10 essais / 15 min par IP (deviner un jeton)
+auth.post('/password/reset', limitByIp('reset', 10, MIN15), async (c) => {
   const { token, password } = await c.req.json()
+  if (!isStr(token) || !isStr(password)) throw new HTTPException(400, { message: 'Invalid request' })
 
   const verify = utils.validator.password(password)
   if (!verify) throw new HTTPException(400, { message: 'Invalid password' })
@@ -110,6 +128,7 @@ auth.post('/password/reset', async (c) => {
 
   const hash = await bcrypt.hash(config.password.secret + password, config.password.salt)
   await dao.user.updatePassword(get.user_id, hash)
+  invalidateRoles(get.user_id)
 
   await dao.token.delete(get.id)
 

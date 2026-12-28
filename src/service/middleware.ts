@@ -6,7 +6,7 @@ import jwt from 'jsonwebtoken'
 import config from 'config'
 import utils from '@core/utils'
 import dao from 'dao'
-import { currentRoles } from 'service/roles'
+import { currentSession } from 'service/roles'
 
 // Dernière activité : au plus une écriture par personne et par minute
 const ACTIVE_TTL = 60000
@@ -21,7 +21,10 @@ const touchActive = (userId: number) => {
 // AUTH
 const authMiddleware = createMiddleware(async (c, next) => {
   const user: any = getUser(c, true)
-  user.roles = await currentRoles(user.id)
+  const session = await currentSession(user.id)
+  // jeton émis avant le dernier changement de mot de passe : session révoquée
+  if ((user.tv || 0) !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
+  user.roles = session.roles
   c.set('user', user)
   touchActive(user.id)
 
@@ -40,7 +43,7 @@ const getUser = (c: Context, error = false) => {
 
   try {
     const data = jwt.verify(token, config.jwtSecret, { clockTolerance: 10 })
-    return { id: data.id, email: data.email, roles: data.roles }
+    return { id: data.id, email: data.email, roles: data.roles, tv: data.tv, exp: data.exp }
   } catch (e) {
     if (!error) return null
     throw new HTTPException(401, { message: 'Invalid token' })
@@ -91,12 +94,14 @@ const authQueryMiddleware = createMiddleware(async (c, next) => {
 
   try {
     const data: any = jwt.verify(token, config.jwtSecret, { clockTolerance: 10 })
-    c.set('user', { id: data.id, email: data.email, roles: data.roles })
+    c.set('user', { id: data.id, email: data.email, roles: data.roles, tv: data.tv })
   } catch (e) {
     throw new HTTPException(401, { message: 'Invalid token' })
   }
   const user: any = c.get('user')
-  user.roles = await currentRoles(user.id)
+  const session = await currentSession(user.id)
+  if ((user.tv || 0) !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
+  user.roles = session.roles
   return next()
 })
 

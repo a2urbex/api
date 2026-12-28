@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { serveStatic } from 'hono/bun'
 import { HTTPException } from 'hono/http-exception'
+import { bodyLimit } from 'hono/body-limit'
 
 import { start } from '@core/init'
 import config from 'config'
@@ -39,6 +40,13 @@ app.use(
     credentials: true,
   }),
 )
+
+// Taille des envois : 10 Mo (photo de spot ou de profil) ; 60 Mo pour les imports admin (KML/KMZ)
+const tooLarge = () => {
+  throw new HTTPException(413, { message: 'File too large' })
+}
+app.use('/admin/*', bodyLimit({ maxSize: 60 * 1024 * 1024, onError: tooLarge }))
+app.use('*', async (c, next) => (c.req.path.startsWith('/admin/') ? next() : bodyLimit({ maxSize: 10 * 1024 * 1024, onError: tooLarge })(c, next)))
 
 app.options('*', (c) => {
   return c.text('', 204)

@@ -20,8 +20,9 @@ const user = {
     return db.query(sql, [email, password, username, JSON.stringify(roles)])
   },
 
+  // Nouveau mot de passe : la version de session augmente, toutes les sessions ouvertes sont coupées
   updatePassword: (id: number, password: string, old: boolean = false) => {
-    const sql = `UPDATE user SET password = ?, old = ? WHERE id = ?`
+    const sql = `UPDATE user SET password = ?, old = ?, token_version = token_version + 1 WHERE id = ?`
     return db.query(sql, [password, old, id])
   },
 
@@ -56,8 +57,13 @@ const user = {
     return db.query(sql, [username], 0)
   },
 
+  getTokenVersion: (id: number) => {
+    const sql = `SELECT token_version FROM user WHERE id = ?`
+    return db.query(sql, [id], 0)
+  },
+
   getRoles: (id: number) => {
-    const sql = `SELECT roles FROM user WHERE id = ?`
+    const sql = `SELECT roles, token_version FROM user WHERE id = ?`
     return db.query(sql, [id], 0)
   },
 
