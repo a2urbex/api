@@ -245,11 +245,14 @@ location.put('/:id', locationMiddleware, async (c) => {
     image = await utils.saveImage(body.image, config.path.location)
   }
 
-  await dao.location.update(id, body.name, body.description, image, body.lat, body.lon, body.categoryId, countryId)
+  // le formulaire n'envoie pas la description : absente = inchangée (vide = effacée)
+  const description = body.description === undefined ? loc.description : body.description
+
+  await dao.location.update(id, body.name, description, image, body.lat, body.lon, body.categoryId, countryId)
 
   const changed = [
     body.name !== loc.name && 'name',
-    (body.description || '') !== (loc.description || '') && 'description',
+    (description || '') !== (loc.description || '') && 'description',
     (parseFloat(body.lat) !== loc.lat || parseFloat(body.lon) !== loc.lon) && 'position',
     String(body.categoryId) !== String(loc.category_id) && 'type',
     body.image && 'photo',
