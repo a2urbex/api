@@ -108,7 +108,7 @@ const location = {
     const [JOIN, joinParams] = statusJoin(scope)
     const sql = `
       SELECT l.id, l.user_id userId, l.disabled, l.image, l.image_maps, l.lat, l.lon, l.name, ${EFF_FIELDS}, l.date_add dateAdd, c.name categoryName, c.icon categoryIcon, c.color categoryColor,
-        u.username userUsername, u.image userImage, u.roles userRoles,
+        u.username userUsername, u.image userImage,
         GROUP_CONCAT(CASE WHEN fu.user_id = ? THEN fl.favorite_id ELSE NULL END) fids
       FROM location l
       LEFT JOIN category c ON c.id = l.category_id
@@ -134,7 +134,7 @@ const location = {
 
     const sql = `
       SELECT l.id, l.user_id userId, l.disabled, l.image, l.image_maps, l.lat, l.lon, l.name, ${EFF_FIELDS}, l.date_add dateAdd, c.name categoryName, c.icon categoryIcon, c.color categoryColor,
-        u.username userUsername, u.image userImage, u.roles userRoles,
+        u.username userUsername, u.image userImage,
         GROUP_CONCAT(CASE WHEN fu.user_id = ? THEN fl.favorite_id ELSE NULL END) fids
       FROM location l
       LEFT JOIN category c ON c.id = l.category_id
