@@ -121,15 +121,16 @@ location.get('/filter', async (c) => {
  * body @param {number[]} categories - Optional - Categories ids
  * body @param {number[]} countries - Optional - Countries ids
  * body @param {string[]} sources - Optional - Sources names
+ * body @param {string[]} excludedSources - Optional - Sources names to leave out
  *
  * @returns {{count: number, list: Location[]}}
  */
 location.post('/p/:page{[0-9]+}', async (c) => {
   const user = c.get('user')
   const page = parseInt(c.req.param('page'))
-  const { string, categories, countries, sources, showInvalid } = await c.req.json()
+  const { string, categories, countries, sources, excludedSources, showInvalid } = await c.req.json()
 
-  const data = await locationService.getLocations(user, { string, categories, countries, sources, showInvalid, page })
+  const data = await locationService.getLocations(user, { string, categories, countries, sources, excludedSources, showInvalid, page })
   return c.json(data)
 })
 
@@ -146,12 +147,12 @@ location.post('/p/:page{[0-9]+}', async (c) => {
  */
 location.post('/map', async (c) => {
   const user = c.get('user')
-  const { string, categories, countries, sources, showInvalid, statuses, ratings, dateFrom, dateTo, zone } = await c.req.json()
+  const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo, zone } = await c.req.json()
 
   // Garde-fou : jamais toute la base sur la carte. Sans pays ni zone dessinée, on ne renvoie rien.
   if (!(Array.isArray(countries) && countries.length) && !zone) return c.json({ list: [], needsCountry: true })
 
-  const filters = { string, categories, countries, sources, showInvalid, statuses, ratings, dateFrom, dateTo }
+  const filters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
   const data = await locationService.getLocations(user, filters, false, locationService.parseZone(zone))
   return c.json(data)
 })
@@ -164,12 +165,13 @@ location.post('/map', async (c) => {
  */
 location.post('/histogram', async (c) => {
   const user = c.get('user')
-  const { string, categories, countries, sources, showInvalid, statuses, ratings } = await c.req.json()
-  const filters: SearchFilters = { string, categories, countries, sources, showInvalid, statuses, ratings }
+  const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings } = await c.req.json()
+  const filters: SearchFilters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings }
 
   if (!utils.isSuperUser(user)) {
     filters.users = [user.id, ...(await dao.friend.getUserFriends(user.id))]
     delete filters.sources
+    delete filters.excludedSources
   }
   return c.json(await dao.location.getImportHistogram(filters))
 })
