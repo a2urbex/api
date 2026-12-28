@@ -457,10 +457,9 @@ admin.get('/pinterest/settings', authMiddleware, adminMiddleware, async (c) => {
 
 /**
  * PATCH /admin/pinterest/settings
- * Updates the cron enabled flag, cron expression and/or assigned source.
+ * Updates the daily import flag and/or assigned source (the run time is random, see service/scheduler).
  *
  * body @param {boolean} cronEnabled - Optional
- * body @param {string} cronExpression - Optional
  * body @param {number|null} sourceId - Optional - source assigned to imported points
  */
 admin.patch('/pinterest/settings', authMiddleware, adminMiddleware, async (c) => {
@@ -471,9 +470,8 @@ admin.patch('/pinterest/settings', authMiddleware, adminMiddleware, async (c) =>
     /* empty body allowed */
   }
 
-  const patch: { cronEnabled?: boolean; cronExpression?: string; sourceId?: number | null } = {}
+  const patch: { cronEnabled?: boolean; sourceId?: number | null } = {}
   if (body.cronEnabled !== undefined) patch.cronEnabled = !!body.cronEnabled
-  if (body.cronExpression !== undefined) patch.cronExpression = String(body.cronExpression).slice(0, 64)
   if (body.sourceId !== undefined) {
     patch.sourceId = body.sourceId === null || body.sourceId === '' ? null : parseInt(body.sourceId)
   }

@@ -42,7 +42,6 @@ const pinterest = {
    */
   updateSettings: async (patch: {
     cronEnabled?: boolean
-    cronExpression?: string
     sourceId?: number | null
   }) => {
     await pinterest.ensureSettingsRow()
@@ -53,10 +52,6 @@ const pinterest = {
     if (patch.cronEnabled !== undefined) {
       sets.push('cron_enabled = ?')
       params.push(patch.cronEnabled ? 1 : 0)
-    }
-    if (patch.cronExpression !== undefined) {
-      sets.push('cron_expression = ?')
-      params.push(patch.cronExpression)
     }
     if (patch.sourceId !== undefined) {
       sets.push('source_id = ?')
