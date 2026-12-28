@@ -166,7 +166,9 @@ location.post('/map', async (c) => {
 location.post('/histogram', async (c) => {
   const user = c.get('user')
   const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings } = await c.req.json()
-  const filters: SearchFilters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings }
+  // même statut visible que sur la carte, sinon la frise compte des points masqués
+  const statusScope = await locationService.statusScope(user)
+  const filters: SearchFilters = { statusScope, string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings }
 
   if (!utils.isSuperUser(user)) {
     filters.users = [user.id, ...(await dao.friend.getUserFriends(user.id))]
