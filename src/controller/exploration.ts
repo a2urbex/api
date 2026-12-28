@@ -4,7 +4,6 @@ import { HTTPException } from 'hono/http-exception'
 import dao from 'dao'
 import utils from '@core/utils'
 import { authMiddleware } from 'service/middleware'
-import { logActivity } from 'service/activity'
 
 const exploration = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -53,7 +52,6 @@ exploration.post('/', async (c) => {
 
   await dao.exploration.start(user.id, id)
   await dao.favorite.setStatus(id, 'in_progress')
-  logActivity(c, user.id, 'exploration_start', { type: 'list', id, label: (await dao.favorite.get(id))?.name })
 
   return c.json(format(await dao.exploration.getActive(user.id)))
 })
@@ -67,7 +65,6 @@ exploration.delete('/', async (c) => {
   const reset = c.req.query('reset') === '1'
   const open = await dao.exploration.getOpen(user.id)
   await close(open, reset ? 'upcoming' : 'finished')
-  for (const o of open || []) logActivity(c, user.id, reset ? 'exploration_reset' : 'exploration_end', { type: 'list', id: o.favoriteId, label: (await dao.favorite.get(o.favoriteId))?.name })
   return c.json(null)
 })
 

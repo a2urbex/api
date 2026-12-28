@@ -18,6 +18,7 @@ export const SECURITY_ACTIONS = [
   'security_probe',
   'security_bruteforce',
   'login_failed',
+  'password_change_failed',
   'backup_password_failed',
 ]
 

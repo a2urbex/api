@@ -741,15 +741,18 @@ const startOr500 = async <T>(start: () => Promise<T>, onFail: () => void): Promi
 }
 
 // Familles d'actions du journal (filtre du fil)
+// Fil principal : ce qui compte (connexions, comptes, spots, listes, amis, admin). Les échecs (connexion, mot de passe)
+// vont dans l'onglet Security ; les explorations ne sont plus journalisées (anciennes lignes masquées).
+const NOISE = ['exploration_start', 'exploration_end', 'exploration_reset']
 const ACTIVITY_GROUPS: Record<string, string[]> = {
-  accounts: ['session', 'login', 'login_failed', 'register', 'password_forgot', 'password_reset', 'password_change', 'password_change_failed', 'profile_update'],
+  accounts: ['session', 'login', 'register', 'password_forgot', 'password_reset', 'password_change', 'profile_update'],
   spots: ['location_add', 'location_edit', 'location_delete', 'location_status', 'note_save', 'note_delete'],
-  social: ['list_create', 'list_delete', 'list_leave', 'list_add', 'list_remove', 'list_add_many', 'list_share', 'list_unshare', 'list_invite', 'friend_request', 'friend_accept', 'friend_decline', 'friend_cancel', 'friend_remove', 'exploration_start', 'exploration_end', 'exploration_reset'],
-  admin: ['admin_action', 'admin_roles', 'admin_approve', 'admin_suspend', 'admin_user_delete', 'backup_download', 'backup_password_failed'],
-  // onglet à part : jamais dans le fil principal (sauf les échecs de connexion, qui restent aussi dans Accounts)
+  social: ['list_create', 'list_delete', 'list_leave', 'list_add', 'list_remove', 'list_add_many', 'list_share', 'list_unshare', 'list_invite', 'friend_request', 'friend_accept', 'friend_decline', 'friend_cancel', 'friend_remove'],
+  admin: ['admin_action', 'admin_roles', 'admin_approve', 'admin_suspend', 'admin_user_delete', 'backup_download'],
+  // onglet à part, jamais dans le fil principal
   security: SECURITY_ACTIONS,
 }
-const HIDDEN_FROM_FEED = SECURITY_ACTIONS.filter((a) => a.startsWith('security_'))
+const HIDDEN_FROM_FEED = [...SECURITY_ACTIONS, ...NOISE]
 
 /**
  * GET /admin/activity
