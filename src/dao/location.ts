@@ -214,7 +214,7 @@ const location = {
   },
 
   findNearbyByName: (name: string, lat: number, lon: number, deltaDeg: number = 0.0005) => {
-    const sql = `SELECT id FROM location
+    const sql = `SELECT id, source FROM location
                  WHERE name = ?
                    AND lat BETWEEN ? AND ?
                    AND lon BETWEEN ? AND ?

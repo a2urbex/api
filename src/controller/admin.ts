@@ -266,6 +266,7 @@ admin.get('/dedup', authMiddleware, adminMiddleware, async (c) => {
  *
  * formData @param {File} file
  * formData @param {string} assignee - Optional - target username (defaults to 'a2urbex')
+ * formData @param {number} sourceId - source written on the imported locations
  * formData @param {string} categoryId - Optional - category to attach to imported locations
  * formData @param {string} overwriteDuplicates - 'true' to update existing matches by name+coords
  * formData @param {string} createFavoritesList - 'true' to create a favorite list named after the file
@@ -297,12 +298,15 @@ admin.post('/imports', authMiddleware, adminMiddleware, async (c) => {
     assigneeId = u.id
   }
 
+  const source = parseInt(body.sourceId) ? await dao.source.getById(parseInt(body.sourceId)) : null
+  if (!source) throw new HTTPException(400, { message: 'Pick a source' })
+
   const jobId = randomUUID()
   await dao.importJob.create(jobId, filename, file.size, categoryId, assigneeId, uploader.id, {
     overwriteDuplicates,
     createFavoritesList,
     platform: isPlatform,
-  })
+  }, source.id)
 
   let inserted = 0
   let skipped = 0
@@ -326,7 +330,9 @@ admin.post('/imports', authMiddleware, adminMiddleware, async (c) => {
       if (existing) {
         if (overwriteDuplicates) {
           const localImage = p.imageUrl ? await utils.downloadImage(p.imageUrl, config.path.location) : null
-          await dao.location.updateCoreFields(existing.id, p.name, p.description, p.lat, p.lon, categoryId, localImage)
+          await dao.location.updateCoreFields(existing.id, p.name, p.description, p.lat, p.lon, categoryId, localImage,
+            // spot déjà rattaché à une source : on la garde (elle sert à ne pas le réimporter)
+            existing.source ? null : source.name)
           updated++
           if (favoriteId) {
             const has = await dao.favorite.hasLocation(favoriteId, existing.id)
@@ -353,6 +359,7 @@ admin.post('/imports', authMiddleware, adminMiddleware, async (c) => {
         categoryId as any,
         country?.id ?? null,
         assigneeId,
+        source.name,
       )
       inserted++
       if (favoriteId) await dao.favorite.addLocation(favoriteId, add.insertId)
