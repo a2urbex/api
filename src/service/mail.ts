@@ -3,6 +3,10 @@ import * as fs from 'node:fs/promises'
 
 import config from 'config'
 
+// Échappement HTML des valeurs insérées dans les modèles
+const escapeHtml = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string)
+
 const mailService = {
   getTransporter: () => {
     return nodemailer.createTransport({
@@ -32,7 +36,7 @@ const mailService = {
     const file = await fs.readFile(`${config.path.mail}/${filename}.html`)
     let raw = file.toString()
 
-    for (const name in variables) raw = raw.replaceAll(`##${name}##`, variables[name])
+    for (const name in variables) raw = raw.replaceAll(`##${name}##`, escapeHtml(variables[name]))
     raw = raw.replaceAll('\n', '')
 
     return raw

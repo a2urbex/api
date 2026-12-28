@@ -7,6 +7,8 @@ import config from 'config'
 import utils from '@core/utils'
 import dao from 'dao'
 import { currentSession } from 'service/roles'
+import { consumeTicket } from 'service/streamTicket'
+import { trackSession, isSessionKnown } from 'service/activity'
 
 // Dernière activité : au plus une écriture par personne et par minute
 const ACTIVE_TTL = 60000
@@ -26,6 +28,9 @@ const authMiddleware = createMiddleware(async (c, next) => {
   if ((user.tv || 0) !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
   user.roles = session.roles
   c.set('user', user)
+  // retour après 30 min sans activité : « a ouvert l'app » dans le journal (lu avant la mise à jour de last_active_at)
+  if (isSessionKnown(user.id)) trackSession(c, user.id, null)
+  else trackSession(c, user.id, (await dao.user.getLastActive(user.id).catch(() => null))?.last_active_at ?? null)
   touchActive(user.id)
 
   return next()
@@ -83,31 +88,19 @@ const adminMiddleware = createMiddleware(async (c, next) => {
   return next()
 })
 
-// Like authMiddleware but also accepts ?token=... — required because
-// EventSource cannot set custom headers.
-const authQueryMiddleware = createMiddleware(async (c, next) => {
-  const headerToken = c.req.header('authorization')?.split(' ')?.[1]
-  const queryToken = c.req.query('token')
-  const token = headerToken || queryToken
-
-  if (!token) throw new HTTPException(401, { message: 'Invalid headers' })
-
-  try {
-    const data: any = jwt.verify(token, config.jwtSecret, { clockTolerance: 10 })
-    c.set('user', { id: data.id, email: data.email, roles: data.roles, tv: data.tv })
-  } catch (e) {
-    throw new HTTPException(401, { message: 'Invalid token' })
-  }
-  const user: any = c.get('user')
-  const session = await currentSession(user.id)
-  if ((user.tv || 0) !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
-  user.roles = session.roles
+// Flux SSE : EventSource ne peut pas envoyer d'en-tête, on accepte un ticket à usage unique (?ticket=)
+const ticketMiddleware = createMiddleware(async (c, next) => {
+  const t = consumeTicket(c.req.query('ticket'))
+  if (!t) throw new HTTPException(401, { message: 'Invalid ticket' })
+  const session = await currentSession(t.userId)
+  if (t.tv !== session.tv) throw new HTTPException(401, { message: 'Session expired' })
+  c.set('user', { id: t.userId, email: t.email, roles: session.roles })
   return next()
 })
 
 export {
   authMiddleware,
-  authQueryMiddleware,
+  ticketMiddleware,
   adminMiddleware,
   getUser,
   locationMiddleware,

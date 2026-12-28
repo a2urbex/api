@@ -6,6 +6,7 @@ import dao from 'dao'
 
 import { authMiddleware } from 'service/middleware'
 import userService from 'service/user'
+import { logActivity } from 'service/activity'
 
 const friend = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -58,6 +59,49 @@ friend.get('/search', async (c) => {
 })
 
 /**
+ * GET /friend/activity
+ * @description Activité récente des amis acceptés : points ajoutés et statuts posés, du plus récent au plus ancien.
+ * Les amis qui masquent leur activité (hide_activity) n'apparaissent pas. Un point n'est listé
+ * que si le lecteur peut le voir (mêmes règles que la carte : superuser = tout, sinon ses points et ceux de ses amis).
+ *
+ * query @param {string} before - Optional - ISO date, curseur (événements strictement antérieurs)
+ * query @param {number} limit - Optional - 30 par défaut, 50 max
+ *
+ * @returns {{ list: FriendActivity[], next: string | null }}
+ */
+friend.get('/activity', async (c) => {
+  const user = c.get('user')
+  const beforeRaw = c.req.query('before')
+  const before = beforeRaw ? new Date(beforeRaw) : new Date()
+  if (isNaN(before.getTime())) throw new HTTPException(400, { message: 'Invalid date' })
+  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '30') || 30, 1), 50)
+
+  const active = await dao.friend.getActiveFriends(user.id)
+  const scope = utils.isSuperUser(user) ? null : [user.id, ...(await dao.friend.getUserFriends(user.id))]
+  const rows = await dao.friend.getActivity(active, scope, before, limit)
+
+  const list = rows.map((r: any) => ({
+    type: r.type,
+    date: r.date,
+    friend: {
+      id: utils.encrypt(r.friendId.toString(), 'user'),
+      username: r.friendUsername,
+      image: utils.getImageUrl(r.friendImage),
+    },
+    spot: {
+      id: utils.encrypt(r.locationId.toString(), 'location'),
+      name: r.locationName,
+      image: utils.getImageUrl(r.locationImage),
+      categoryIcon: r.categoryIcon ?? null,
+      ...(r.type === 'status' ? { status: r.status, rating: r.rating, invalidReason: r.reason, danger: !!r.danger } : {}),
+    },
+  }))
+
+  const next = list.length === limit ? new Date(list[list.length - 1].date).toISOString() : null
+  return c.json({ list, next })
+})
+
+/**
  * POST /friend/:id
  * @description Make friend request
  *
@@ -78,6 +122,8 @@ friend.post('/:id', async (c) => {
   if (isFriend2 === 'pending') await dao.friend.enableFriend(friendId, user.id)
 
   await dao.friend.addFriend(user.id, friendId, isFriend2 !== 'pending')
+  const other = await dao.user.get(friendId)
+  logActivity(c, user.id, isFriend2 === 'pending' ? 'friend_accept' : 'friend_request', { type: 'user', id: friendId, label: other?.username })
 
   return c.json({ friend: isFriend2 === 'pending' })
 })
@@ -98,6 +144,7 @@ friend.delete('/:id', async (c) => {
 
   await dao.friend.deleteFriend(user.id, friendId)
   await dao.friend.deleteFriend(friendId, user.id)
+  logActivity(c, user.id, 'friend_remove', { type: 'user', id: friendId, label: (await dao.user.get(friendId))?.username })
 
   return c.json({})
 })
@@ -117,6 +164,7 @@ friend.put('/:id/cancel', async (c) => {
   if (isFriend !== 'pending') throw new HTTPException(404, { message: 'No pending request' })
 
   await dao.friend.deleteFriend(user.id, friendId)
+  logActivity(c, user.id, 'friend_cancel', { type: 'user', id: friendId, label: (await dao.user.get(friendId))?.username })
 
   return c.json({})
 })
@@ -137,6 +185,7 @@ friend.put('/:id/accept', async (c) => {
 
   await dao.friend.enableFriend(friendId, user.id)
   await dao.friend.addFriend(user.id, friendId, false)
+  logActivity(c, user.id, 'friend_accept', { type: 'user', id: friendId, label: (await dao.user.get(friendId))?.username })
 
   return c.json({})
 })
@@ -156,6 +205,7 @@ friend.put('/:id/decline', async (c) => {
   if (isFriend !== 'pending') throw new HTTPException(404, { message: 'No pending request' })
 
   await dao.friend.deleteFriend(friendId, user.id)
+  logActivity(c, user.id, 'friend_decline', { type: 'user', id: friendId, label: (await dao.user.get(friendId))?.username })
 
   return c.json({})
 })

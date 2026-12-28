@@ -11,6 +11,7 @@
       "controller/*": ["./src/controller/*"]
     },
     "noImplicitAny": false,
+    "skipLibCheck": true,
     "types": ["bun-types"]
   }
 }

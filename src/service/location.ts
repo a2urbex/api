@@ -119,7 +119,16 @@ const locationService = {
     const location = await dao.location.getUser(locationId)
 
     const list = [...friends, user.id]
-    if (!list.includes(location.user_id)) throw new HTTPException(403, { message: 'Location is private' })
+    if (!list.includes(location?.user_id)) throw new HTTPException(403, { message: 'Location is private' })
+  },
+
+  /**
+   * Garde les ids de points existants et visibles par l'utilisateur (soi + amis, tout pour un superuser)
+   */
+  filterAccessible: async (locationIds: number[], user: User): Promise<number[]> => {
+    if (!locationIds.length) return []
+    const owners = utils.isSuperUser(user) ? null : [user.id, ...(await dao.friend.getUserFriends(user.id))]
+    return dao.location.filterIds([...new Set(locationIds)], owners)
   },
 }
 

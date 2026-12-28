@@ -11,6 +11,7 @@ import { authMiddleware, getUser } from 'service/middleware'
 import { currentRoles, invalidateRoles } from 'service/roles'
 import geocoderService from 'service/geocoder'
 import { countryFromIp } from 'service/ipCountry'
+import { logActivity } from 'service/activity'
 
 const account = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -32,11 +33,15 @@ account.get('/:id{[0-9a-z]{24,}}', async (c) => {
   const locationCount = await dao.location.getUserCount(id)
   const friendCount = await dao.friend.getUserFriendsCount(id)
   const isFriend = await dao.friend.isFriend(user?.id, id)
-  const images = await dao.location.getImages(id)
 
   // « En ligne / vu il y a » : masqué si la personne l'a choisi, sauf pour elle-même et les admins
   const isSelf = user?.id === id
-  const viewerIsAdmin = user ? utils.isAdmin({ ...user, roles: await currentRoles(user.id).catch(() => []) }) : false
+  const viewer = user ? { ...user, roles: await currentRoles(user.id).catch(() => []) } : null
+  const viewerIsAdmin = viewer ? utils.isAdmin(viewer) : false
+
+  // Photos : mêmes règles que la carte (soi, amis, superuser) ; visiteur anonyme : aucune
+  const canSeeSpots = !!viewer && (isSelf || isFriend === 'friend' || utils.isSuperUser(viewer))
+  const images = canSeeSpots ? await dao.location.getImages(id) : []
   const hideActivity = !!Number(userData.hide_activity)
   const showActivity = !hideActivity || isSelf || viewerIsAdmin
 
@@ -136,7 +141,7 @@ account.put('/', async (c) => {
 
   if (body.banner) {
     if (userData.banner) await utils.deleteImage(userData.banner)
-    banner = await utils.saveImage(body.banne, config.path.user)
+    banner = await utils.saveImage(body.banner, config.path.user)
   }
 
   // Liens de profil : une vraie adresse YouTube en https, des pseudos simples pour TikTok et Instagram
@@ -155,6 +160,8 @@ account.put('/', async (c) => {
   await dao.user.update(user.id, body.about, youtube, tiktok, instagram, image, banner)
   if (body.hideActivity !== undefined) await dao.user.setHideActivity(user.id, body.hideActivity === 'true')
 
+  const changed = [image && 'photo', banner && 'banner', body.hideActivity !== undefined && (body.hideActivity === 'true' ? 'activity hidden' : 'activity shown')].filter(Boolean)
+  logActivity(c, user.id, 'profile_update', null, changed.length ? { changed } : null)
   return c.json({})
 })
 
@@ -235,7 +242,10 @@ account.put('/password', async (c) => {
   const current = await dao.user.getPassword(user.id)
 
   const match = await bcrypt.compare(config.password.secret + body.password, current.password)
-  if (!match) throw new HTTPException(403, { message: 'Invalid password' })
+  if (!match) {
+    logActivity(c, user.id, 'password_change_failed')
+    throw new HTTPException(403, { message: 'Invalid password' })
+  }
 
   const verify = utils.validator.password(body.newPassword)
   if (!verify) throw new HTTPException(400, { message: 'Invalid new password' })
@@ -243,6 +253,7 @@ account.put('/password', async (c) => {
   const hash = await bcrypt.hash(config.password.secret + body.newPassword, config.password.salt)
   await dao.user.updatePassword(user.id, hash)
   invalidateRoles(user.id)
+  logActivity(c, user.id, 'password_change')
 
   // toutes les autres sessions sont coupées ; celle-ci reçoit un nouveau jeton (même échéance qu'avant)
   const { token_version } = (await dao.user.getTokenVersion(user.id)) || {}

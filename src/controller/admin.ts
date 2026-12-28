@@ -2,11 +2,14 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { HTTPException } from 'hono/http-exception'
 import { randomUUID } from 'crypto'
+import { Readable } from 'stream'
+import fs from 'fs'
+import bcrypt from 'bcrypt'
 
 import dao from 'dao'
 import utils from '@core/utils'
 import config from 'config'
-import { authMiddleware, authQueryMiddleware, adminMiddleware } from 'service/middleware'
+import { authMiddleware, ticketMiddleware, adminMiddleware } from 'service/middleware'
 import { DedupJob, registry, startDedup } from 'service/dedup'
 import importService from 'service/import'
 import geocoderService from 'service/geocoder'
@@ -14,8 +17,41 @@ import pinterestService, { PinterestJob, registry as pinterestRegistry } from 's
 import { notify, reportImport, CHANNELS, Channel } from 'service/notify'
 import { listImporters, startImport, getJob as getImportJob } from 'service/importers'
 import { getSchedule } from 'service/scheduler'
+import { issueTicket } from 'service/streamTicket'
+import { hit, refund } from 'service/rateLimit'
+import { startDump, startImages, listBackups, backupPath, dumpName, imagesName } from 'service/backup'
+import { logActivity } from 'service/activity'
+import { SECURITY_ACTIONS } from 'service/security'
 
 const admin = new Hono<{ Bindings: Bindings; Variables: Variables }>()
+
+// Journal : toute action d'admin qui modifie quelque chose (les sauvegardes sont journalisées à part, avec la cible)
+const ADMIN_ACTIONS: [RegExp, string][] = [
+  [/^\/admin\/dedup\/start$/, 'Started a dedup'],
+  [/^\/admin\/dedup\/[^/]+\/stop$/, 'Stopped a dedup'],
+  [/^\/admin\/pinterest\/run$/, 'Ran a Pinterest import'],
+  [/^\/admin\/pinterest\/settings$/, 'Changed Pinterest settings'],
+  [/^\/admin\/pinterest\/[^/]+\/stop$/, 'Stopped a Pinterest import'],
+  [/^\/admin\/pinterest\/[^/]+$/, 'Deleted a Pinterest run'],
+  [/^\/admin\/importers\/([^/]+)\/run$/, 'Ran the $1 importer'],
+  [/^\/admin\/importers\/jobs\/[^/]+\/stop$/, 'Stopped an importer'],
+  [/^\/admin\/imports$/, 'Imported a KML file'],
+  [/^\/admin\/imports\/[^/]+$/, 'Deleted an import'],
+  [/^\/admin\/sources\/merge$/, 'Merged sources'],
+  [/^\/admin\/sources(\/[^/]+)?$/, 'Edited sources'],
+  [/^\/admin\/notify$/, 'Sent a notification'],
+]
+admin.use('*', async (c, next) => {
+  await next()
+  if (c.req.method === 'GET' || c.res.status >= 400) return
+  const path = c.req.path
+  if (path.startsWith('/admin/backups') || path === '/admin/stream-ticket') return
+  const user = c.get('user') as any
+  if (!user) return
+  const hit = ADMIN_ACTIONS.find(([re]) => re.test(path))
+  const label = hit ? path.replace(hit[0], hit[1]) : `${c.req.method} ${path}`
+  logActivity(c, user.id, 'admin_action', { type: 'job', label })
+})
 
 /**
  * GET /admin/sources
@@ -180,11 +216,11 @@ admin.get('/dedup/:id', authMiddleware, adminMiddleware, (c) => {
 })
 
 /**
- * GET /admin/dedup/:id/stream?token=JWT
- * Server-Sent Events stream of live stats. Token is passed as a query
- * parameter because EventSource cannot set custom headers.
+ * GET /admin/dedup/:id/stream?ticket=
+ * Server-Sent Events stream of live stats. Auth by a single-use ticket from
+ * POST /admin/stream-ticket because EventSource cannot set custom headers.
  */
-admin.get('/dedup/:id/stream', authQueryMiddleware, adminMiddleware, (c) => {
+admin.get('/dedup/:id/stream', ticketMiddleware, adminMiddleware, (c) => {
   const job = registry.get(c.req.param('id'))
   if (!job) throw new HTTPException(404, { message: 'Job not found' })
 
@@ -462,11 +498,11 @@ admin.post('/pinterest/:id/stop', authMiddleware, adminMiddleware, (c) => {
 })
 
 /**
- * GET /admin/pinterest/:id/stream?token=JWT
- * Server-Sent Events stream of live stats. Token is passed as a query parameter
- * because EventSource cannot set custom headers.
+ * GET /admin/pinterest/:id/stream?ticket=
+ * Server-Sent Events stream of live stats. Auth by a single-use ticket from
+ * POST /admin/stream-ticket because EventSource cannot set custom headers.
  */
-admin.get('/pinterest/:id/stream', authQueryMiddleware, adminMiddleware, (c) => {
+admin.get('/pinterest/:id/stream', ticketMiddleware, adminMiddleware, (c) => {
   const job = pinterestRegistry.get(c.req.param('id'))
   if (!job) throw new HTTPException(404, { message: 'Job not found' })
 
@@ -582,10 +618,10 @@ admin.post('/importers/jobs/:id/stop', authMiddleware, adminMiddleware, (c) => {
 })
 
 /**
- * GET /admin/importers/jobs/:id/stream?token=JWT
+ * GET /admin/importers/jobs/:id/stream?ticket=
  * @description SSE: 'log' lines and 'stats' snapshots until the job ends
  */
-admin.get('/importers/jobs/:id/stream', authQueryMiddleware, adminMiddleware, (c) => {
+admin.get('/importers/jobs/:id/stream', ticketMiddleware, adminMiddleware, (c) => {
   const job = getImportJob(c.req.param('id'))
   if (!job) throw new HTTPException(404, { message: 'Job not found' })
 
@@ -651,6 +687,163 @@ admin.post('/notify', authMiddleware, adminMiddleware, async (c) => {
   const safeUrl = typeof url === 'string' && url.startsWith('/') ? url : '/'
   const res = await notify(channel, { title: title.slice(0, 120), body: String(body || '').slice(0, 300), url: safeUrl }, userIds, !!target)
   return c.json(res)
+})
+
+/**
+ * POST /admin/stream-ticket
+ * @description Single-use ticket (60 s) to open one SSE stream: ?ticket=...
+ */
+admin.post('/stream-ticket', authMiddleware, adminMiddleware, (c) => c.json(issueTicket(c.get('user') as any)))
+
+// ===== Sauvegardes =====
+// Chaque téléchargement redemande le mot de passe du compte, 3 téléchargements par heure et par admin.
+const confirmDownload = async (c: any, what: string) => {
+  const user = c.get('user')
+  let body: any = {}
+  try {
+    body = await c.req.json()
+  } catch (_) {
+    /* corps vide : mot de passe manquant */
+  }
+  if (typeof body.password !== 'string' || !body.password) throw new HTTPException(400, { message: 'Password required' })
+  // essais de mot de passe limités à part, pour qu'une faute de frappe ne consomme pas un téléchargement
+  hit(`backup-pw:${user.id}`, 5, 15 * 60_000)
+  const current = await dao.user.getPassword(user.id)
+  const match = current && (await bcrypt.compare(config.password.secret + body.password, current.password))
+  if (!match) {
+    console.warn(`[backup] wrong password user=${user.id} email=${user.email} target=${what}`)
+    logActivity(c, user.id, 'backup_password_failed', { type: 'backup', label: what })
+    throw new HTTPException(403, { message: 'Invalid password' })
+  }
+  hit(`backup-dl:${user.id}`, 3, 3600_000)
+  console.log(`[backup] download user=${user.id} email=${user.email} target=${what} at=${new Date().toISOString()}`)
+  logActivity(c, user.id, 'backup_download', { type: 'backup', label: what })
+  // à appeler si la sauvegarde n'a pas pu démarrer : l'échec ne compte pas dans les 3 par heure
+  return () => refund(`backup-dl:${user.id}`)
+}
+
+const sendFile = (c: any, stream: Readable, filename: string, type: string, size?: number) => {
+  c.header('Content-Type', type)
+  c.header('Content-Disposition', `attachment; filename="${filename}"`)
+  c.header('Cache-Control', 'no-store')
+  if (size) c.header('Content-Length', String(size))
+  return c.body(Readable.toWeb(stream) as any)
+}
+
+const startOr500 = async <T>(start: () => Promise<T>, onFail: () => void): Promise<T> => {
+  try {
+    return await start()
+  } catch (e: any) {
+    onFail()
+    if (e?.notFound) throw new HTTPException(404, { message: e.message })
+    throw new HTTPException(500, { message: 'Backup failed, see server logs' })
+  }
+}
+
+// Familles d'actions du journal (filtre du fil)
+const ACTIVITY_GROUPS: Record<string, string[]> = {
+  accounts: ['session', 'login', 'login_failed', 'register', 'password_forgot', 'password_reset', 'password_change', 'password_change_failed', 'profile_update'],
+  spots: ['location_add', 'location_edit', 'location_delete', 'location_status', 'note_save', 'note_delete'],
+  social: ['list_create', 'list_delete', 'list_leave', 'list_add', 'list_remove', 'list_add_many', 'list_share', 'list_unshare', 'list_invite', 'friend_request', 'friend_accept', 'friend_decline', 'friend_cancel', 'friend_remove', 'exploration_start', 'exploration_end', 'exploration_reset'],
+  admin: ['admin_action', 'admin_roles', 'admin_approve', 'admin_suspend', 'admin_user_delete', 'backup_download', 'backup_password_failed'],
+  // onglet à part : jamais dans le fil principal (sauf les échecs de connexion, qui restent aussi dans Accounts)
+  security: SECURITY_ACTIONS,
+}
+const HIDDEN_FROM_FEED = SECURITY_ACTIONS.filter((a) => a.startsWith('security_'))
+
+/**
+ * GET /admin/activity
+ * @description Activity log, newest first
+ * query @param {string} before - Optional - ISO date of the last row received
+ * query @param {number} beforeId - Optional - id of the last row received
+ * query @param {number} limit - Optional - default 50, max 100
+ * query @param {string} user - Optional - user encoded id
+ * query @param {string} group - Optional - accounts | spots | social | admin | security (security_* rows only appear there)
+ * query @param {string} ip - Optional - only this IP
+ * @returns {{ list: Activity[], next: { before: string, beforeId: number } | null }}
+ */
+admin.get('/activity', authMiddleware, adminMiddleware, async (c) => {
+  const q = c.req.query()
+  const limit = Math.min(100, Math.max(1, parseInt(q.limit) || 50))
+  const before = q.before ? new Date(q.before) : null
+  if (before && isNaN(before.getTime())) throw new HTTPException(400, { message: 'Invalid date' })
+  const userId = q.user ? parseInt(utils.decrypt(q.user, 'user')) : null
+  if (q.user && !Number.isFinite(userId)) throw new HTTPException(400, { message: 'Invalid user' })
+  const actions = q.group ? ACTIVITY_GROUPS[q.group] : null
+  if (q.group && !actions) throw new HTTPException(400, { message: 'Invalid group' })
+  const ip = typeof q.ip === 'string' && q.ip.length <= 45 ? q.ip : null
+
+  const rows: any[] =
+    (await dao.activity.list({ before, beforeId: q.beforeId ? parseInt(q.beforeId) : null, limit, userId, actions, exclude: actions ? null : HIDDEN_FROM_FEED, ip })) || []
+  const enc = (id: number | null, kind: string) => (id ? utils.encrypt(id.toString(), kind) : null)
+  const list = rows.map((r) => {
+    let meta: any = null
+    try {
+      meta = r.meta ? JSON.parse(r.meta) : null
+    } catch {
+      meta = null
+    }
+    return {
+      id: r.id,
+      date: r.createdAt,
+      action: r.action,
+      ip: r.ip,
+      meta,
+      actor: r.userId ? { id: enc(r.userId, 'user'), username: r.username || null, image: r.image || null, deleted: !r.username } : null,
+      target: r.targetType
+        ? {
+            type: r.targetType,
+            id: r.targetType === 'location' ? enc(r.targetId, 'location') : r.targetType === 'user' ? enc(r.targetId, 'user') : null,
+            label: r.targetType === 'user' ? r.targetUsername || r.targetLabel : r.targetLabel,
+            // lien seulement si la cible existe encore
+            exists: r.targetType === 'location' ? !!r.locationExists : r.targetType === 'user' ? !!r.targetUsername : false,
+          }
+        : null,
+    }
+  })
+  const last = rows[rows.length - 1]
+  return c.json({ list, next: rows.length === limit && last ? { before: new Date(last.createdAt).toISOString(), beforeId: last.id } : null })
+})
+
+/**
+ * GET /admin/backups
+ * @description Nightly backups kept on the server (name, size in bytes, date)
+ */
+admin.get('/backups', authMiddleware, adminMiddleware, (c) => c.json(listBackups()))
+
+/**
+ * POST /admin/backups/database
+ * @description Fresh gzipped dump of the whole database, streamed
+ * body @param {string} password - Account password
+ */
+admin.post('/backups/database', authMiddleware, adminMiddleware, async (c) => {
+  const undo = await confirmDownload(c, 'database')
+  const stream = await startOr500(startDump, undo)
+  return sendFile(c, stream, dumpName(), 'application/gzip')
+})
+
+/**
+ * POST /admin/backups/images
+ * @description tar.gz archive of ./img, streamed
+ * body @param {string} password - Account password
+ */
+admin.post('/backups/images', authMiddleware, adminMiddleware, async (c) => {
+  const undo = await confirmDownload(c, 'images')
+  const stream = await startOr500(startImages, undo)
+  return sendFile(c, stream, imagesName(), 'application/gzip')
+})
+
+/**
+ * POST /admin/backups/file/:name
+ * @description Download one stored nightly backup
+ * body @param {string} password - Account password
+ */
+admin.post('/backups/file/:name', authMiddleware, adminMiddleware, async (c) => {
+  const name = c.req.param('name')
+  const file = backupPath(name)
+  if (!file) throw new HTTPException(404, { message: 'Backup not found' })
+  await confirmDownload(c, name)
+  return sendFile(c, fs.createReadStream(file), name, 'application/gzip', fs.statSync(file).size)
 })
 
 export default admin

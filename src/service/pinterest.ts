@@ -202,6 +202,17 @@ const toOriginalUrl = (url: string): string => {
     .replace('/564x/', '/originals/')
 }
 
+// Types d'image acceptés -> extension enregistrée
+const IMAGE_EXTS: Record<string, string> = { 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+const imageExt = (contentType: string | null, url: string): string | null => {
+  const type = (contentType || '').split(';')[0].trim().toLowerCase()
+  if (IMAGE_EXTS[type]) return IMAGE_EXTS[type]
+  if (type && type !== 'application/octet-stream' && type !== 'binary/octet-stream') return null
+  const ext = path.extname(new URL(url).pathname).toLowerCase()
+  if (ext === '.jpeg') return '.jpg'
+  return ['.jpg', '.png', '.webp'].includes(ext) ? ext : null
+}
+
 /**
  * Builds a headless Chrome WebDriver instance.
  * @returns {WebDriver}
@@ -571,14 +582,21 @@ const pinterestService = {
       }
 
       const originalUrl = toOriginalUrl(imgUrl)
-      const ext = path.extname(originalUrl) || '.jpg'
-      const imgName = `${randomUUID()}${ext}`
-      const imgDest = path.join(config.path.location, imgName)
 
       const imgResponse = await fetch(originalUrl)
       if (!imgResponse.ok) {
         throw new Error(`Failed to fetch image: ${imgResponse.status} ${imgResponse.statusText}`)
       }
+
+      // Extension limitée aux images (jamais .html / .svg) : type renvoyé, sinon extension de l'URL
+      const ext = imageExt(imgResponse.headers.get('content-type'), originalUrl)
+      if (!ext) {
+        job.log(`Pin ${pid} image type not allowed, skipping.`)
+        job.skipped++
+        return
+      }
+      const imgName = `${randomUUID()}${ext}`
+      const imgDest = path.join(config.path.location, imgName)
 
       fs.writeFileSync(imgDest, new Uint8Array(await imgResponse.arrayBuffer()))
 

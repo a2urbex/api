@@ -37,6 +37,12 @@ export const hit = (key: string, max: number, windowMs: number) => {
   hits.set(key, list)
 }
 
+/** Rend le dernier essai compté (action qui a échoué de notre fait : elle ne doit pas consommer le quota). */
+export const refund = (key: string) => {
+  const list = hits.get(key)
+  if (list?.length) list.pop()
+}
+
 /** Limite par IP pour toute une route. */
 export const limitByIp = (name: string, max: number, windowMs: number) =>
   createMiddleware(async (c, next) => {

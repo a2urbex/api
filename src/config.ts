@@ -11,6 +11,9 @@ export default {
   port: process.env.PORT,
   mysql: mysql,
   frontUrl: process.env.FRONT_URL as string,
+  production: process.env.NODE_ENV === 'production',
+  // Origines autorisées (CORS) : liste séparée par des virgules, sinon FRONT_URL
+  corsOrigins: (process.env.CORS_ORIGINS || process.env.FRONT_URL || '').split(',').map((v) => v.trim()).filter(Boolean),
   apiUrl: process.env.API_URL as string,
   forgotPasswordUrl: process.env.FORGOT_PASSWORD_URL as string,
 

@@ -1,6 +1,7 @@
 // Daily automatic runs at random times:
 // - day (07:00-15:00): Pinterest, Wikidata, Wikimedia Commons, Flickr — each at its own random minute
 // - late afternoon (16:30-18:30): dedup, always after the imports (waits if one is still running)
+// - night (02:00-05:00): database backup into BACKUP_DIR, last BACKUP_KEEP kept; activity log cleanup
 // Times are drawn again every day. Reports go to admins only (admin_system channel).
 import { randomUUID } from 'crypto'
 import fs from 'fs'
@@ -9,11 +10,14 @@ import dao from 'dao'
 import pinterestService, { PinterestJob, registry as pinterestRegistry } from 'service/pinterest'
 import { startImport, listImporters } from 'service/importers'
 import { startDedup, isDedupRunning } from 'service/dedup'
+import { runNightlyBackup } from 'service/backup'
+import { pruneActivity } from 'service/activity'
 
 type Task = { key: string; label: string; window: [number, number]; run: () => Promise<void> }
 
 const DAY_WINDOW: [number, number] = [7, 15]
 const EVENING_WINDOW: [number, number] = [16.5, 18.5]
+const NIGHT_WINDOW: [number, number] = [2, 5]
 const DEDUP_RADIUS_M = 25
 
 const plan = new Map<string, { label: string; at: number; last?: { at: number; result: string } }>()
@@ -105,6 +109,9 @@ const TASKS: Task[] = [
   { key: 'commons', label: 'Wikimedia Commons', window: DAY_WINDOW, run: runImporter('commons') },
   { key: 'flickr', label: 'Flickr', window: DAY_WINDOW, run: runImporter('flickr') },
   { key: 'dedup', label: 'Dedup', window: EVENING_WINDOW, run: runDedup },
+  { key: 'backup', label: 'Database backup', window: NIGHT_WINDOW, run: runNightlyBackup },
+  // journal d'activité : lignes de plus de ACTIVITY_KEEP_DAYS jours (365 par défaut) supprimées
+  { key: 'activity-prune', label: 'Activity log cleanup', window: NIGHT_WINDOW, run: pruneActivity },
 ]
 
 const schedule = (task: Task, after = Date.now()) => {

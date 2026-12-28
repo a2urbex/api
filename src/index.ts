@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import { serveStatic } from 'hono/bun'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
+import { secureHeaders } from 'hono/secure-headers'
 
 import { start } from '@core/init'
 import config from 'config'
@@ -18,10 +19,28 @@ import admin from 'controller/admin'
 import exploration from 'controller/exploration'
 import push from 'controller/push'
 import { startScheduler } from 'service/scheduler'
+import { watchResponse } from 'service/security'
 
 await start()
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
+
+// En-têtes de sécurité (avant les images pour s'appliquer aussi à elles).
+// CORP cross-origin : le front charge les images depuis l'origine de l'API ; HSTS laissé au proxy.
+app.use(
+  '*',
+  secureHeaders({
+    crossOriginResourcePolicy: 'cross-origin',
+    crossOriginOpenerPolicy: false,
+    strictTransportSecurity: false,
+    referrerPolicy: 'strict-origin-when-cross-origin',
+  }),
+)
+// Images : aucun script ni contenu actif même si le fichier n'est pas une vraie image
+app.use('/img/*', async (c, next) => {
+  await next()
+  c.res.headers.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox")
+})
 
 const noImage = () => {
   throw new HTTPException(404, { message: 'no image found' })
@@ -29,17 +48,36 @@ const noImage = () => {
 app.use('/img/locations/*', serveStatic({ root: './', onNotFound: noImage }))
 app.use('/img/users/*', serveStatic({ root: './', onNotFound: noImage }))
 
+// CORS : origines du front (CORS_ORIGINS / FRONT_URL) ; hors production, aussi le front local et le réseau local
+const toOrigin = (v: string) => {
+  try {
+    return new URL(v).origin
+  } catch {
+    return null
+  }
+}
+const allowedOrigins = new Set(config.corsOrigins.map(toOrigin).filter(Boolean))
+const devOrigin = /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/
 app.use(
   '*',
   cors({
-    origin: '*',
+    origin: (origin) => (allowedOrigins.has(origin) || (!config.production && devOrigin.test(origin)) ? origin : null),
     allowHeaders: ['Content-Type', 'Authorization'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposeHeaders: ['Content-Length'],
     maxAge: 600,
-    credentials: true,
   }),
 )
+
+// Journal de sécurité : chaque réponse est examinée (refus, jetons faux, limites, rafales de requêtes)
+app.use('*', async (c, next) => {
+  await next()
+  try {
+    watchResponse(c)
+  } catch (e) {
+    console.error('[security]', e)
+  }
+})
 
 // Taille des envois : 10 Mo (photo de spot ou de profil) ; 60 Mo pour les imports admin (KML/KMZ)
 const tooLarge = () => {

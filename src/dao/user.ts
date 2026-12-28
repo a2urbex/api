@@ -42,6 +42,10 @@ const user = {
     return db.query(sql)
   },
 
+  getLastActive: (id: number) => {
+    return db.query(`SELECT last_active_at FROM user WHERE id = ?`, [id], 0)
+  },
+
   touchActive: (id: number) => {
     const sql = `UPDATE user SET last_active_at = NOW() WHERE id = ?`
     return db.query(sql, [id])

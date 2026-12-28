@@ -5,7 +5,7 @@ import config from 'config'
 import dao from 'dao'
 import utils from '@core/utils'
 import { authMiddleware } from 'service/middleware'
-import { CHANNELS, Channel, notify, canReceive } from 'service/notify'
+import { CHANNELS, Channel, notify, canReceive, isPushEndpoint } from 'service/notify'
 
 const push = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -24,7 +24,7 @@ push.use(authMiddleware)
 push.post('/subscribe', async (c) => {
   const user = c.get('user')
   const { endpoint, keys } = await c.req.json()
-  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || !keys?.p256dh || !keys?.auth)
+  if (!isPushEndpoint(endpoint) || typeof keys?.p256dh !== 'string' || typeof keys?.auth !== 'string')
     throw new HTTPException(400, { message: 'Invalid subscription' })
 
   await dao.push.subscribe(user.id, endpoint, keys.p256dh, keys.auth)

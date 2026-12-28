@@ -13,6 +13,8 @@ import { limitByIp, limitByEmail } from 'service/rateLimit'
 const MIN15 = 15 * 60 * 1000
 const HOUR = 60 * 60 * 1000
 import { invalidateRoles } from 'service/roles'
+import { logActivity, markSession } from 'service/activity'
+import { noteLoginFailure } from 'service/security'
 
 // Les champs attendus sont du texte : un objet ou un tableau est refusé avant d'atteindre la base
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 512
@@ -37,14 +39,24 @@ auth.post('/login', limitByIp('login', 30, MIN15), async (c) => {
   limitByEmail('login', email, 8, MIN15)
 
   const exist = await dao.user.exist(email)
-  if (!exist) throw new HTTPException(404, { message: "User doesn't exist" })
+  if (!exist) {
+    logActivity(c, null, 'login_failed', null, { email: email.trim().slice(0, 180), why: 'unknown email' })
+    noteLoginFailure(c, email)
+    throw new HTTPException(404, { message: "User doesn't exist" })
+  }
   if (exist.old) return c.json({ old: true })
 
   const match = await bcrypt.compare(config.password.secret + password, exist.password)
-  if (!match) throw new HTTPException(403, { message: 'Invalid password.' })
+  if (!match) {
+    logActivity(c, exist.id, 'login_failed', null, { why: 'wrong password' })
+    noteLoginFailure(c, email)
+    throw new HTTPException(403, { message: 'Invalid password.' })
+  }
 
+  logActivity(c, exist.id, 'login', null, keepMeLoggedIn ? { keep: true } : null)
+  markSession(exist.id)
   const { token_version } = (await dao.user.getTokenVersion(exist.id)) || {}
-  return c.json({ token: createJwt(exist.id, email, JSON.parse(exist.roles), keepMeLoggedIn ? 3600 * 24 * 365 : 3600, Number(token_version) || 0) })
+  return c.json({ token: createJwt(exist.id, email, JSON.parse(exist.roles), keepMeLoggedIn ? 3600 * 24 * 90 : 3600, Number(token_version) || 0) })
 })
 
 /**
@@ -77,6 +89,8 @@ auth.post('/register', limitByIp('register', 5, HOUR), async (c) => {
   const addFavorite = await dao.favorite.add('like', true)
   await dao.favorite.addUser(addFavorite.insertId, add.insertId)
 
+  logActivity(c, add.insertId, 'register', null, null)
+  markSession(add.insertId)
   return c.json({ token: createJwt(add.insertId, email) })
 })
 
@@ -104,6 +118,7 @@ auth.post('/password/forgot', limitByIp('forgot', 10, HOUR), async (c) => {
 
   const url = `${config.forgotPasswordUrl}/${token}`
   await mailService.resetPassword(exist.email, exist.username, url)
+  logActivity(c, exist.id, 'password_forgot')
 
   return c.json({})
 })
@@ -131,6 +146,7 @@ auth.post('/password/reset', limitByIp('reset', 10, MIN15), async (c) => {
   invalidateRoles(get.user_id)
 
   await dao.token.delete(get.id)
+  logActivity(c, get.user_id, 'password_reset')
 
   return c.json({})
 })

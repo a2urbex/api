@@ -18,6 +18,9 @@ interface User {
   id: number
   email: string
   roles: string[]
+  // version de session et échéance du jeton (lues dans le JWT par le middleware)
+  tv?: number
+  exp?: number
 }
 
 interface SearchFilters {

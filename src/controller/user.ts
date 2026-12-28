@@ -8,6 +8,7 @@ import config from 'config'
 import userService from 'service/user'
 import mailService from 'service/mail'
 import { authMiddleware } from 'service/middleware'
+import { logActivity } from 'service/activity'
 
 const user = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 user.use('*', authMiddleware)
@@ -28,6 +29,14 @@ user.get('/', async (c) => {
   return c.json(formattedUsers)
 })
 
+const safeRoles = (r: unknown) => {
+  try {
+    return typeof r === 'string' ? JSON.parse(r) : r
+  } catch {
+    return r
+  }
+}
+
 user.put('/:id/roles', async (c) => {
   const currentUser = c.get('user')
 
@@ -43,8 +52,10 @@ user.put('/:id/roles', async (c) => {
     throw new HTTPException(400, { message: 'Roles must be an array' })
   }
 
+  const before = await dao.user.get(userId)
   await dao.user.updateRoles(userId, roles)
   invalidateRoles(userId)
+  logActivity(c, currentUser.id, 'admin_roles', { type: 'user', id: userId, label: before?.username }, { from: safeRoles(before?.roles), to: roles })
   return c.json({ message: 'User roles updated successfully' })
 })
 
@@ -70,6 +81,7 @@ user.put('/:id/approve', async (c) => {
   invalidateRoles(userId)
   await dao.user.updatePending(userId, 0)
   await mailService.accessGranted(target.email, target.username, config.frontUrl)
+  logActivity(c, currentUser.id, 'admin_approve', { type: 'user', id: userId, label: target.username }, { roles })
 
   return c.json({ message: 'User approved' })
 })
@@ -90,6 +102,7 @@ user.put('/:id/pending', async (c) => {
   }
 
   await dao.user.updatePending(userId, pending)
+  logActivity(c, currentUser.id, pending ? 'admin_suspend' : 'admin_approve', { type: 'user', id: userId, label: (await dao.user.get(userId))?.username })
   return c.json({ message: 'User pending status updated successfully' })
 })
 
@@ -103,7 +116,9 @@ user.delete('/:id', async (c) => {
   const encryptedId = c.req.param('id')
   const userId = parseInt(utils.decrypt(encryptedId, 'user'))
 
+  const target = await dao.user.get(userId)
   await dao.user.delete(userId)
+  logActivity(c, currentUser.id, 'admin_user_delete', { type: 'user', id: userId, label: target?.username }, target?.email ? { email: target.email } : null)
   return c.json({ message: 'User deleted successfully' })
 })
 

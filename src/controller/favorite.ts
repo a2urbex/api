@@ -7,6 +7,7 @@ import utils from '@core/utils'
 import { authMiddleware, favoriteMiddleware, getUser } from 'service/middleware'
 import locationService from 'service/location'
 import userService from 'service/user'
+import { logActivity } from 'service/activity'
 
 const favorite = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -99,12 +100,13 @@ favorite.post('/', async (c) => {
 
   if (locationId) {
     locId = parseInt(utils.decrypt(locationId, 'location'))
-    await locationService.hasAccess(locationId, user)
+    await locationService.hasAccess(locId, user)
   }
 
   const add = await dao.favorite.add(name)
   await dao.favorite.addUser(add.insertId, user.id)
   if (locId > 0) await dao.favorite.addLocation(add.insertId, locId)
+  logActivity(c, user.id, 'list_create', { type: 'list', id: add.insertId, label: name })
 
   return c.json({ id: utils.encrypt(add.insertId.toString(), 'favorite') })
 })
@@ -128,6 +130,8 @@ favorite.put('/:id/location/:locationId', favoriteMiddleware, async (c) => {
   const has = await dao.favorite.hasLocation(id, locId)
   if (has) await dao.favorite.deleteLocation(id, locId)
   else await dao.favorite.addLocation(id, locId)
+  const [fav, loc] = await Promise.all([dao.favorite.get(id), dao.location.getRaw(locId)])
+  logActivity(c, user.id, has ? 'list_remove' : 'list_add', { type: 'location', id: locId, label: loc?.name }, { list: fav?.name })
 
   return c.json({})
 })
@@ -139,12 +143,17 @@ favorite.put('/:id/location/:locationId', favoriteMiddleware, async (c) => {
  * body @param {string[]} ids - Location encoded ids
  */
 favorite.post('/:id/locations', favoriteMiddleware, async (c) => {
+  const user = c.get('user')
   const id = c.get('id')
   const { ids } = await c.req.json()
   if (!Array.isArray(ids) || ids.length > 5000) throw new HTTPException(400, { message: 'Invalid ids' })
 
-  const locationIds = ids.map((e: string) => parseInt(utils.decrypt(e, 'location'))).filter(Number.isFinite)
+  const decoded = ids.map((e: string) => parseInt(utils.decrypt(e, 'location'))).filter(Number.isFinite)
+  // seuls les points visibles par l'utilisateur (mêmes règles que la carte)
+  const locationIds = await locationService.filterAccessible(decoded, user)
   const added = await dao.favorite.addLocations(id, locationIds)
+  const fav = await dao.favorite.get(id)
+  logActivity(c, user.id, 'list_add_many', { type: 'list', id, label: fav?.name }, { count: Number(added) || locationIds.length })
   return c.json({ added })
 })
 
@@ -169,6 +178,7 @@ favorite.delete('/:id', favoriteMiddleware, async (c) => {
     await dao.favorite.deleteLocations(id)
     await dao.favorite.delete(id)
   }
+  logActivity(c, user.id, users.length === 1 ? 'list_delete' : 'list_leave', { type: 'list', id, label: fav.name })
 
   return c.json({})
 })
@@ -198,11 +208,13 @@ favorite.put('/:id/disable', favoriteMiddleware, async (c) => {
  */
 favorite.put('/:id/share', favoriteMiddleware, async (c) => {
   const id = c.get('id')
+  const user = c.get('user')
 
   const fav = await dao.favorite.get(id)
   if (fav.master) throw new HTTPException(403, { message: "Master favorite can't be shared" })
 
   await dao.favorite.share(id, !fav.share)
+  logActivity(c, user.id, fav.share ? 'list_unshare' : 'list_share', { type: 'list', id, label: fav.name })
 
   return c.json({})
 })
@@ -237,15 +249,22 @@ favorite.get('/:id/search', favoriteMiddleware, async (c) => {
  * body @param {string} userId - User encoded id
  */
 favorite.put('/:id/user/:userId', favoriteMiddleware, async (c) => {
+  const user = c.get('user')
   const id = c.get('id')
 
   const encryptedUserId = c.req.param('userId')
   const usrId = parseInt(utils.decrypt(encryptedUserId, 'user'))
 
+  // uniquement un ami (demande acceptée) de l'utilisateur
+  if (!Number.isFinite(usrId) || (await dao.friend.isFriend(user.id, usrId)) !== 'friend')
+    throw new HTTPException(403, { message: 'User is not a friend' })
+
   const users = await dao.favorite.getUsers(id)
   if (users.includes(usrId)) throw new HTTPException(400, { message: 'User already in favorite' })
 
   await dao.favorite.addUser(id, usrId)
+  const [fav, invited] = await Promise.all([dao.favorite.get(id), dao.user.get(usrId)])
+  logActivity(c, user.id, 'list_invite', { type: 'user', id: usrId, label: invited?.username }, { list: fav?.name })
 
   return c.json({})
 })

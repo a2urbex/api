@@ -192,6 +192,14 @@ const location = {
     return db.query(sql, [userId])
   },
 
+  // ids existants parmi la liste, limités aux propriétaires donnés (null = tous)
+  filterIds: async (ids: number[], owners: number[] | null): Promise<number[]> => {
+    if (!ids.length || (owners && !owners.length)) return []
+    const sql = `SELECT id FROM location WHERE id IN (?)${owners ? ' AND user_id IN (?)' : ''}`
+    const rows = await db.query(sql, owners ? [ids, owners] : [ids])
+    return (rows || []).map((r: any) => r.id)
+  },
+
   findNearbyByName: (name: string, lat: number, lon: number, deltaDeg: number = 0.0005) => {
     const sql = `SELECT id FROM location
                  WHERE name = ?

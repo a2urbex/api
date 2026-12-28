@@ -9,6 +9,7 @@ import { authMiddleware, getUser, locationMiddleware } from 'service/middleware'
 import locationService from 'service/location'
 import { currentRoles } from 'service/roles'
 import geocoderService from 'service/geocoder'
+import { logActivity } from 'service/activity'
 
 const location = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -170,8 +171,9 @@ location.post('/', async (c) => {
   let image: any = null
   if (body.image) image = await utils.saveImage(body.image, config.path.location)
 
-  await dao.location.add(body.name, body.description, image, body.lat, body.lon, body.categoryId, country?.id, user.id)
+  const added: any = await dao.location.add(body.name, body.description, image, body.lat, body.lon, body.categoryId, country?.id, user.id)
 
+  logActivity(c, user.id, 'location_add', { type: 'location', id: added?.insertId ?? null, label: body.name }, country?.name ? { country: country.name } : null)
   return c.json({})
 })
 
@@ -189,6 +191,7 @@ location.post('/', async (c) => {
  */
 location.put('/:id', locationMiddleware, async (c) => {
   const id = c.get('id')
+  const user = c.get('user')
   const body: any = await c.req.parseBody()
 
   const loc = await dao.location.getRaw(id)
@@ -207,6 +210,14 @@ location.put('/:id', locationMiddleware, async (c) => {
 
   await dao.location.update(id, body.name, body.description, image, body.lat, body.lon, body.categoryId, countryId)
 
+  const changed = [
+    body.name !== loc.name && 'name',
+    (body.description || '') !== (loc.description || '') && 'description',
+    (parseFloat(body.lat) !== loc.lat || parseFloat(body.lon) !== loc.lon) && 'position',
+    String(body.categoryId) !== String(loc.category_id) && 'type',
+    body.image && 'photo',
+  ].filter(Boolean)
+  logActivity(c, user.id, 'location_edit', { type: 'location', id, label: body.name || loc.name }, changed.length ? { changed } : null)
   return c.json({})
 })
 
@@ -239,6 +250,8 @@ location.post('/:id/visit', async (c) => {
   if (isAdmin) await dao.location.setStatus(id, status, r, why, !!danger)
   else await dao.location.setPersonalStatus(id, user.id, status, r, why, !!danger)
   await dao.location.addVisit(id, user.id, status, r, why, !!danger)
+  const raw = await dao.location.getRaw(id).catch(() => null)
+  logActivity(c, user.id, 'location_status', { type: 'location', id, label: raw?.name }, { status, ...(r && { rating: r }), ...(why && { reason: why }), ...(danger && { danger: true }), ...(isAdmin && { global: true }) })
 
   // « Bullshit » d'un admin : point masqué pour tout le monde. D'un autre : simple Invalid personnel (masqué pour lui, ses amis, les admins)
   if (why === 'bullshit') {
@@ -258,12 +271,14 @@ location.post('/:id/visit', async (c) => {
  */
 location.delete('/:id', locationMiddleware, async (c) => {
   const id = c.get('id')
+  const user = c.get('user')
 
   const loc = await dao.location.getRaw(id)
 
   await utils.deleteImage(loc.image)
   await dao.location.delete(id)
   await dao.favorite.deleteLocations(id)
+  logActivity(c, user.id, 'location_delete', { type: 'location', id, label: loc.name }, loc.user_id !== user.id ? { ownerId: loc.user_id } : null)
 
   return c.json({})
 })
@@ -312,10 +327,16 @@ location.put('/:id/notes', async (c) => {
   const { body } = await c.req.json()
   const text = typeof body === 'string' ? body.trim().slice(0, 4000) : ''
 
-  if (text) await dao.note.upsert(id, user.id, text)
-  else {
+  const loc = await dao.location.getRaw(id).catch(() => null)
+  if (text) {
+    await dao.note.upsert(id, user.id, text)
+    logActivity(c, user.id, 'note_save', { type: 'location', id, label: loc?.name }, { excerpt: text.slice(0, 140) })
+  } else {
     const own = (await dao.note.getForLocation(id, [user.id]))[0]
-    if (own) await dao.note.delete(own.id)
+    if (own) {
+      await dao.note.delete(own.id)
+      logActivity(c, user.id, 'note_delete', { type: 'location', id, label: loc?.name })
+    }
   }
   const rows = await dao.note.getForLocation(id, isAdmin ? null : await noteScope(user))
   return c.json(rows.map((n: any) => formatNote(n, user)))
@@ -333,6 +354,8 @@ location.delete('/:id/notes/:noteId{[0-9]+}', async (c) => {
   if (!n) throw new HTTPException(404, { message: 'Note not found' })
   if (!isAdmin && n.userId !== user.id) throw new HTTPException(403, { message: 'Not your note' })
   await dao.note.delete(noteId)
+  const loc = await dao.location.getRaw(n.locationId).catch(() => null)
+  logActivity(c, user.id, 'note_delete', { type: 'location', id: n.locationId, label: loc?.name }, n.userId !== user.id ? { authorId: n.userId } : null)
   return c.json({})
 })
 

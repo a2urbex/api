@@ -1,3 +1,4 @@
+import activity from './activity'
 import category from './category'
 import country from './country'
 import dedup from './dedup'
@@ -14,6 +15,7 @@ import pinterest from './pinterest'
 import push from './push'
 
 export default {
+  activity,
   category,
   country,
   dedup,
