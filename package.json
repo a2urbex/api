@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
-    "bun": "^1.1.22",
+    "bun": "1.4.4",
     "country-reverse-geocoding": "^0.2.2",
     "croner": "^10.0.1",
     "hono": "^4.2.9",

@@ -21,6 +21,7 @@ import push from 'controller/push'
 import clientError from 'controller/clientError'
 import { startScheduler } from 'service/scheduler'
 import { watchResponse } from 'service/security'
+import { gzipJson } from 'service/gzip'
 
 await start()
 
@@ -79,6 +80,10 @@ app.use('*', async (c, next) => {
     console.error('[security]', e)
   }
 })
+
+// Spots de la carte, d'un trajet ou d'une liste : réponses de plusieurs Mo
+app.use('/location/*', gzipJson)
+app.use('/favorite/*', gzipJson)
 
 // Taille des envois : 10 Mo (photo de spot ou de profil) ; 60 Mo pour les imports admin (KML/KMZ)
 const tooLarge = () => {
