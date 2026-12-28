@@ -5,6 +5,7 @@
     "import:commons": "bun run src/importers/commons.ts",
     "import:wikidata": "bun run src/importers/wikidata.ts",
     "import:flickr": "bun run src/importers/flickr.ts",
+    "test": "bun test src",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

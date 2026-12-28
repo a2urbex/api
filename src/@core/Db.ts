@@ -34,7 +34,9 @@ export default class Db {
       if (formatter === 0) return data?.[0]
       return data
     } catch (err) {
-      console.log(err)
+      // jamais l'erreur brute : mysql2 y joint la requête avec ses valeurs (positions, emails…)
+      const e = err as any
+      console.error('[sql]', e?.code || e?.name || 'Error', e?.errno ?? '', request.replace(/\s+/g, ' ').trim().slice(0, 500))
       throw new HTTPException(500, { message: 'SQL query error' })
     } finally {
       if (conn) conn.release()

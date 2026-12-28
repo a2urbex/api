@@ -9,6 +9,8 @@ import { authMiddleware, optionalUser, locationMiddleware } from 'service/middle
 import locationService from 'service/location'
 import geocoderService from 'service/geocoder'
 import { logActivity } from 'service/activity'
+import { getRoute, parseRouteInput } from 'service/route'
+import { hit } from 'service/rateLimit'
 
 const location = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -130,6 +132,8 @@ location.get('/filter', async (c) => {
 location.post('/p/:page{[0-9]+}', async (c) => {
   const user = c.get('user')
   const page = parseInt(c.req.param('page'))
+  // page 0 = pas de LIMIT dans la requête, donc toute la base d'un coup
+  if (page < 1) throw new HTTPException(400, { message: 'Invalid page' })
   const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings } = await c.req.json()
 
   const data = await locationService.getLocations(user, { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, page })
@@ -152,10 +156,37 @@ location.post('/map', async (c) => {
   const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo, zone } = await c.req.json()
 
   // Garde-fou : jamais toute la base sur la carte. Sans pays ni zone dessinée, on ne renvoie rien.
-  if (!(Array.isArray(countries) && countries.length) && !zone) return c.json({ list: [], needsCountry: true })
+  // La zone doit être valide : un simple `zone: {}` ne dispense pas du pays.
+  const area = locationService.parseZone(zone)
+  if (!(Array.isArray(countries) && countries.length) && !area) return c.json({ list: [], needsCountry: true })
 
   const filters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
-  const data = await locationService.getLocations(user, filters, false, locationService.parseZone(zone))
+  const data = await locationService.getLocations(user, filters, false, area)
+  return c.json(data)
+})
+
+/**
+ * POST /location/route
+ * @description Spots within a distance of the driving route between two places, in route order.
+ * Same filters as /map, except countries: every country on the way is included.
+ *
+ * body @param {{ lat: number, lon: number }} from
+ * body @param {{ lat: number, lon: number }} to
+ * body @param {number} radiusKm - 1 to 50, straight-line distance to the route
+ *
+ * @returns {{count: number, truncated: boolean, route: { points: [number, number][], distanceM: number }, list: Location[]}}
+ */
+location.post('/route', async (c) => {
+  const user = c.get('user')
+  const body = await c.req.json().catch(() => null)
+  const { from, to, radius } = parseRouteInput(body)
+  hit(`route:search:${user.id}`, 60, 10 * 60_000)
+
+  const { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo } = body
+  const route = await getRoute(user.id, from, to)
+  const data = await locationService.getAlongRoute(user, { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }, route, radius)
+  // jamais le départ ni l'arrivée
+  console.log(`[route] user ${user.id}, radius ${radius / 1000} km, route ${Math.round(route.distance / 1000)} km, ${data.count} spots`)
   return c.json(data)
 })
 

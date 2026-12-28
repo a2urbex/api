@@ -36,6 +36,9 @@ interface SearchFilters {
   // statuts personnels visibles : 'all' (admin), [soi, amis] sinon ; absent = statut global seulement
   statusScope?: number[] | 'all'
   bbox?: [number, number, number, number]
+  // plusieurs cadres (sections d'un trajet) : un point dans l'un d'eux suffit
+  boxes?: [number, number, number, number][]
+  ids?: number[]
   statuses?: string[]
   ratings?: string[]
   dateFrom?: string

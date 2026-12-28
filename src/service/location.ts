@@ -2,8 +2,10 @@ import { HTTPException } from 'hono/http-exception'
 
 import utils from '@core/utils'
 import dao from 'dao'
+import { displayLine, locate, sections, simplify, type Route } from 'service/route'
 
 const EARTH_R = 6371000
+const MAX_ALONG = 5000 // même limite que l'ajout à une liste
 const toRad = (d: number) => (d * Math.PI) / 180
 
 const zoneBbox = (zone: Zone): [number, number, number, number] => {
@@ -46,18 +48,21 @@ const locationService = {
     return [user.id, ...(await dao.friend.getUserFriends(user.id))]
   },
 
+  /** Hors superuser : seulement ses points et ceux de ses amis, sans filtre par source */
+  restrictOwners: async (user: User, filters: SearchFilters) => {
+    if (utils.isSuperUser(user)) return
+    filters.users = [user.id, ...(await dao.friend.getUserFriends(user.id))]
+    delete filters.sources
+    delete filters.excludedSources
+  },
+
   getLocations: async (user: User | any, filters: SearchFilters = {}, self: boolean = false, zone: Zone | null = null) => {
     filters.statusScope = await locationService.statusScope(user)
     if (user) {
       if (self) {
         filters.users = [user.id]
       } else {
-        if (!utils.isSuperUser(user)) {
-          const friends = await dao.friend.getUserFriends(user.id)
-          filters.users = [user.id, ...friends]
-          delete filters.sources
-          delete filters.excludedSources
-        }
+        await locationService.restrictOwners(user, filters)
       }
     }
 
@@ -72,6 +77,33 @@ const locationService = {
     const list = await dao.location.getList(filters, user?.id)
 
     return { count: count.total, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
+  },
+
+  /**
+   * Points à moins de `radius` mètres d'un trajet, dans l'ordre du trajet.
+   * Au-delà de MAX_ALONG, on garde les plus proches de la route.
+   */
+  getAlongRoute: async (user: User, filters: SearchFilters, route: Route, radius: number) => {
+    filters.statusScope = await locationService.statusScope(user)
+    await locationService.restrictOwners(user, filters)
+
+    const parts = sections(simplify(route.points, Math.min(100, radius * 0.01)), radius)
+    const rows = await dao.location.getPositions({ ...filters, boxes: parts.map((p) => p.bbox) })
+    const near: { id: number; off: number; at: number }[] = []
+    for (const r of rows) {
+      const pos = locate([Number(r.lat), Number(r.lon)], parts, radius)
+      if (pos) near.push({ id: r.id, ...pos })
+    }
+    const kept = near.sort((a, b) => a.off - b.off).slice(0, MAX_ALONG).sort((a, b) => a.at - b.at)
+
+    // mêmes filtres et mêmes droits à la seconde lecture : l'identifiant seul ne donne accès à rien
+    const items: any[] = kept.length ? await dao.location.getList({ ...filters, ids: kept.map((k) => k.id) }, user.id) : []
+    const byId = new Map(items.map((i) => [i.id, i]))
+    const list = kept.flatMap((k) => {
+      const item = byId.get(k.id)
+      return item ? [{ ...locationService.formatLocation(item, filters.statusScope), offRouteM: Math.round(k.off), routeM: Math.round(k.at) }] : []
+    })
+    return { count: near.length, truncated: near.length > MAX_ALONG, route: { points: displayLine(route.points), distanceM: Math.round(route.distance) }, list }
   },
 
   parseZone: (zone: any): Zone | null => {

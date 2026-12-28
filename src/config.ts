@@ -22,6 +22,8 @@ export default {
     salt: process.env.PASSWORD_SALT ? parseInt(process.env.PASSWORD_SALT) : 10,
   },
   jwtSecret: process.env.JWT_SECRET as string,
+  // Calcul de trajet : serveur public d'OSRM par défaut (usage non commercial), ou le nôtre
+  osrmUrl: process.env.OSRM_URL || 'https://router.project-osrm.org',
   flickrApiKey: process.env.FLICKR_API_KEY || '',
   vapid: {
     publicKey: process.env.VAPID_PUBLIC_KEY || '',
