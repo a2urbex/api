@@ -80,6 +80,11 @@ const favorite = {
     return db.query(sql, [id, userId])
   },
 
+  removeLocationEverywhere: (locationId: number) => {
+    const sql = `DELETE FROM favorite_location WHERE location_id = ?`
+    return db.query(sql, [locationId])
+  },
+
   deleteLocations: (id: number) => {
     const sql = `DELETE FROM favorite_location WHERE favorite_id = ?`
     return db.query(sql, [id])

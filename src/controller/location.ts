@@ -317,7 +317,7 @@ location.delete('/:id', locationMiddleware, async (c) => {
 
   await utils.deleteImage(loc.image)
   await dao.location.delete(id)
-  await dao.favorite.deleteLocations(id)
+  await dao.favorite.removeLocationEverywhere(id)
   logActivity(c, user.id, 'location_delete', { type: 'location', id, label: loc.name }, loc.user_id !== user.id ? { ownerId: loc.user_id } : null)
 
   return c.json({})
