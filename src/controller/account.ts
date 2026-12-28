@@ -40,6 +40,21 @@ account.get('/:id{[0-9a-z]{24,}}', async (c) => {
   const viewerIsAdmin = viewer ? utils.isAdmin(viewer) : false
   if (Number(userData.pending) === PENDING.REJECTED && !viewerIsAdmin) throw new HTTPException(404, { message: 'User not found' })
 
+  // Profil privé : seuls la personne, ses amis et les admins voient le détail ; les autres, de quoi la reconnaître et la demander en ami
+  const isPrivate = !!Number(userData.is_private)
+  if (isPrivate && !isSelf && isFriend !== 'friend' && !viewerIsAdmin) {
+    return c.json({
+      username: userData.username,
+      image: utils.getImageUrl(userData.image),
+      friendStatus: isFriend,
+      images: [],
+      roles: [],
+      lastActiveAt: null,
+      isPrivate,
+      restricted: true,
+    })
+  }
+
   // Photos : mêmes règles que la carte (soi, amis, superuser) ; visiteur anonyme : aucune
   const canSeeSpots = !!viewer && (isSelf || isFriend === 'friend' || utils.isSuperUser(viewer))
   const images = canSeeSpots ? await dao.location.getImages(id) : []
@@ -62,6 +77,7 @@ account.get('/:id{[0-9a-z]{24,}}', async (c) => {
       ? userData.roles
       : JSON.parse(userData.roles || '[]'),
     lastActiveAt: showActivity ? userData.last_active_at : null,
+    isPrivate,
     ...((isSelf || viewerIsAdmin) && { hideActivity }),
   })
 })
@@ -124,6 +140,7 @@ account.get('/details', async (c) => {
  * formData @param {string} instagram - Instagram
  * formData @param {File} image - Optional - Image
  * formData @param {File} banner - Optional - Banner
+ * formData @param {string} isPrivate - Optional - 'true' shows the profile details to friends and admins only
  * formData @param {string} hideActivity - Optional - 'true' hides online / last seen from other users (admins still see it)
  */
 account.put('/', async (c) => {
@@ -161,7 +178,9 @@ account.put('/', async (c) => {
   await dao.user.update(user.id, body.about, youtube, tiktok, instagram, image, banner)
   if (body.hideActivity !== undefined) await dao.user.setHideActivity(user.id, body.hideActivity === 'true')
 
-  const changed = [image && 'photo', banner && 'banner', body.hideActivity !== undefined && (body.hideActivity === 'true' ? 'activity hidden' : 'activity shown')].filter(Boolean)
+  if (body.isPrivate !== undefined) await dao.user.setPrivate(user.id, body.isPrivate === 'true')
+
+  const changed = [image && 'photo', banner && 'banner', body.hideActivity !== undefined && (body.hideActivity === 'true' ? 'activity hidden' : 'activity shown'), body.isPrivate !== undefined && (body.isPrivate === 'true' ? 'profile private' : 'profile public')].filter(Boolean)
   logActivity(c, user.id, 'profile_update', null, changed.length ? { changed } : null)
   return c.json({})
 })

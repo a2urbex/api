@@ -6,7 +6,7 @@ const user = {
   },
 
   get: (id: number) => {
-    const sql = `SELECT id, email, username, about, youtube, tiktok, instagram, image, banner, roles, last_active_at, hide_activity, pending FROM user WHERE id = ?`
+    const sql = `SELECT id, email, username, about, youtube, tiktok, instagram, image, banner, roles, last_active_at, hide_activity, is_private, pending FROM user WHERE id = ?`
     return db.query(sql, [id], 0)
   },
 
@@ -54,6 +54,11 @@ const user = {
   setHideActivity: (id: number, hide: boolean) => {
     const sql = `UPDATE user SET hide_activity = ? WHERE id = ?`
     return db.query(sql, [hide ? 1 : 0, id])
+  },
+
+  setPrivate: (id: number, isPrivate: boolean) => {
+    const sql = `UPDATE user SET is_private = ? WHERE id = ?`
+    return db.query(sql, [isPrivate ? 1 : 0, id])
   },
 
   getByUsername: (username: string) => {
