@@ -131,7 +131,7 @@ const TTL = 10 * 60_000
 const MAX_CACHE = 200
 const cache = new Map<string, { at: number; route: Route }>()
 
-/** Trajet d'un compte, gardé 10 min : changer le rayon ou un filtre ne rappelle pas OSRM */
+/** Trajet d'un compte, gardé 10 min après sa dernière lecture : changer le rayon ou un filtre ne rappelle pas OSRM */
 export const getRoute = async (userId: number, from: Point, to: Point): Promise<Route> => {
   if (!base) throw unavailable()
   const now = Date.now()
@@ -139,7 +139,10 @@ export const getRoute = async (userId: number, from: Point, to: Point): Promise<
 
   const key = `${userId}|${from}|${to}`
   const kept = cache.get(key)
-  if (kept) return kept.route
+  if (kept) {
+    kept.at = now // trajet encore à l'écran : ses filtres doivent marcher même si OSRM est en panne
+    return kept.route
+  }
 
   hit(`route:10m:${userId}`, 10, 10 * 60_000)
   try {
@@ -164,6 +167,13 @@ export const getRoute = async (userId: number, from: Point, to: Point): Promise<
     if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value!)
     cache.set(key, { at: Date.now(), route })
     return route
+  } catch (e: any) {
+    // panne d'OSRM : l'essai ne compte pas pour le compte (la limite de toute l'app, elle, reste)
+    if (e?.status === 502) {
+      refund(`route:10m:${userId}`)
+      refund(`route:1h:${userId}`)
+    }
+    throw e
   } finally {
     waiting--
   }

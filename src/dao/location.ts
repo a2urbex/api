@@ -165,7 +165,7 @@ const location = {
   getPositions: (filters: SearchFilters): Promise<{ id: number; lat: number; lon: number }[]> => {
     const [WHERE, params] = location.getFilters(filters)
     const [JOIN, joinParams] = statusJoin(filters.statusScope)
-    const sql = `SELECT l.id, l.lat, l.lon FROM location l ${JOIN} WHERE 1 ${WHERE} AND l.lat IS NOT NULL AND l.lon IS NOT NULL AND l.dedup_removed_at IS NULL`
+    const sql = `SELECT l.id, l.lat, l.lon FROM location l ${JOIN} WHERE 1 ${WHERE} AND l.lat IS NOT NULL AND l.lon IS NOT NULL AND l.dedup_removed_at IS NULL GROUP BY l.id` // deux statuts à la même seconde : une seule ligne
     return db.query(sql, [...joinParams, ...params])
   },
 

@@ -184,7 +184,10 @@ location.post('/route', async (c) => {
 
   const { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo } = body
   const route = await getRoute(user.id, from, to)
-  return c.json(await locationService.getAlongRoute(user, { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }, route, radius))
+  const data = await locationService.getAlongRoute(user, { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }, route, radius)
+  // jamais le départ ni l'arrivée
+  console.log(`[route] user ${user.id}, radius ${radius / 1000} km, route ${Math.round(route.distance / 1000)} km, ${data.count} spots`)
+  return c.json(data)
 })
 
 /**
