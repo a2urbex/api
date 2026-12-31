@@ -13,12 +13,12 @@
     "bun": "1.4.4",
     "country-reverse-geocoding": "^0.2.2",
     "croner": "^10.0.1",
-    "hono": "^4.2.9",
+    "hono": "^4.13.28",
     "i18n-iso-countries": "^7.14.0",
-    "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.6.0",
+    "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.27.0",
     "nodemailer": "^7.0.11",
-    "selenium-webdriver": "^4.44.0",
+    "selenium-webdriver": "^4.51.0",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

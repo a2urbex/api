@@ -93,7 +93,7 @@ app.use('/admin/*', bodyLimit({ maxSize: 60 * 1024 * 1024, onError: tooLarge }))
 app.use('*', async (c, next) => (c.req.path.startsWith('/admin/') ? next() : bodyLimit({ maxSize: 10 * 1024 * 1024, onError: tooLarge })(c, next)))
 
 app.options('*', (c) => {
-  return c.text('', 204)
+  return c.body(null, 204)
 })
 
 app.route('/auth', auth)
