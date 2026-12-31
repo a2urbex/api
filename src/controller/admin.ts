@@ -22,6 +22,7 @@ import { hit, refund } from 'service/rateLimit'
 import { startDump, startImages, listBackups, backupPath, dumpName, imagesName } from 'service/backup'
 import { logActivity } from 'service/activity'
 import { SECURITY_ACTIONS } from 'service/security'
+import { searchSpots, readIds } from 'service/wordRemover'
 import { getStats as getImageStats, startOptimize, getJob as getImageJob, deleteOrphans } from 'service/images'
 
 const admin = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -49,7 +50,7 @@ admin.use('*', async (c, next) => {
   await next()
   if (c.req.method === 'GET' || c.res.status >= 400) return
   const path = c.req.path
-  if (path.startsWith('/admin/backups') || path.startsWith('/admin/client-errors') || path === '/admin/stream-ticket') return
+  if (path.startsWith('/admin/backups') || path.startsWith('/admin/client-errors') || path.startsWith('/admin/spots') || path === '/admin/stream-ticket') return
   const user = c.get('user') as any
   if (!user) return
   const hit = ADMIN_ACTIONS.find(([re]) => re.test(path))
@@ -891,6 +892,30 @@ admin.get('/activity', authMiddleware, adminMiddleware, async (c) => {
   })
   const last = rows[rows.length - 1]
   return c.json({ list, next: rows.length === limit && last ? { before: new Date(last.createdAt).toISOString(), beforeId: last.id } : null })
+})
+
+/**
+ * GET /admin/spots
+ * @description Spots whose name contains a text
+ * query @param {string} q
+ * query @param {string} whole - Optional - 1: whole word only
+ */
+admin.get('/spots', authMiddleware, adminMiddleware, async (c) => c.json(await searchSpots(c.req.query('q'), c.req.query('whole') === '1')))
+
+/**
+ * POST /admin/spots/delete | /admin/spots/restore
+ * @description Hide spots for everyone, or bring them back. The rows stay: importers can't recreate them
+ * body @param {string[]} ids
+ * body @param {string} word - Searched text, for the activity log
+ */
+admin.post('/spots/:action{delete|restore}', authMiddleware, adminMiddleware, async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const ids = readIds(body.ids)
+  const remove = c.req.param('action') === 'delete'
+  const count = await (remove ? dao.location.hideMany(ids) : dao.location.unhideMany(ids))
+  const word = typeof body.word === 'string' ? body.word.trim().slice(0, 100) : ''
+  logActivity(c, (c.get('user') as any).id, 'admin_action', { type: 'job', label: `${remove ? 'Deleted' : 'Restored'} ${count} spot${count === 1 ? '' : 's'}${word ? ` matching "${word}"` : ''}` })
+  return c.json({ count })
 })
 
 /**

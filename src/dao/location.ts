@@ -296,6 +296,25 @@ const location = {
     return db.query(sql, [name, description, image, lat, lon, categoryId, countryId, id])
   },
 
+  searchByName: (text: string, limit: number) => {
+    const sql = `SELECT l.id, l.name, l.image, l.image_maps, l.status, c.name categoryName, co.name countryName,
+                   EXISTS(SELECT 1 FROM favorite_location fl WHERE fl.location_id = l.id) saved
+                 FROM location l
+                 LEFT JOIN category c ON c.id = l.category_id
+                 LEFT JOIN country co ON co.id = l.country_id
+                 WHERE l.name LIKE ? AND l.dedup_removed_at IS NULL
+                 ORDER BY l.id DESC
+                 LIMIT ?`
+    return db.query(sql, [`%${text.replace(/[\\%_]/g, '\\$&')}%`, limit])
+  },
+
+  hideMany: async (ids: number[]): Promise<number> =>
+    (await db.query(`UPDATE location SET dedup_removed_at = NOW() WHERE id IN (?) AND dedup_removed_at IS NULL`, [ids])).affectedRows,
+
+  // dedup_job_id : les doublons retirés par une déduplication ne reviennent pas par ici
+  unhideMany: async (ids: number[]): Promise<number> =>
+    (await db.query(`UPDATE location SET dedup_removed_at = NULL WHERE id IN (?) AND dedup_removed_at IS NOT NULL AND dedup_job_id IS NULL`, [ids])).affectedRows,
+
   delete: (id: number) => {
     const sql = `DELETE FROM location WHERE id = ?`
     return db.query(sql, [id])

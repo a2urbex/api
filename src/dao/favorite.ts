@@ -7,9 +7,10 @@ const favorite = {
 
   getList: (userId: number) => {
     const sql = `
-      SELECT f.id, f.name, f.share, f.disabled, f.status, COUNT(fl.favorite_id) count FROM favorite f
+      SELECT f.id, f.name, f.share, f.disabled, f.status, COUNT(l.id) count FROM favorite f
       LEFT JOIN favorite_user fu ON fu.favorite_id = f.id
       LEFT JOIN favorite_location fl ON fl.favorite_id = f.id
+      LEFT JOIN location l ON l.id = fl.location_id AND l.dedup_removed_at IS NULL
       WHERE fu.user_id = ?
       GROUP BY f.id
       ORDER BY f.id DESC
