@@ -57,8 +57,11 @@ const locationService = {
   },
 
   getLocations: async (user: User | any, filters: SearchFilters = {}, self: boolean = false, zone: Zone | null = null) => {
-    filters.statusScope = await locationService.statusScope(user)
-    if (user) {
+    const viewer = await locationService.statusScope(user)
+    // Liste partagée : tous ses membres voient les mêmes points et les mêmes statuts, amis entre eux ou non, admin ou non
+    const members: number[] | null = filters.favoriteId ? await dao.favorite.getUsers(filters.favoriteId) : null
+    filters.statusScope = members ? (members.includes(user?.id) ? members : []) : viewer
+    if (user && !members) {
       if (self) {
         filters.users = [user.id]
       } else {
@@ -70,13 +73,13 @@ const locationService = {
       filters.bbox = zoneBbox(zone)
       delete filters.page
       const rows = (await dao.location.getList(filters, user?.id)).filter((l: any) => inZone(zone, l.lat, l.lon))
-      return { count: rows.length, list: rows.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
+      return { count: rows.length, list: rows.map((item: any) => locationService.formatLocation(item, viewer)) }
     }
 
     const count = await dao.location.getCount(filters)
     const list = await dao.location.getList(filters, user?.id)
 
-    return { count: count.total, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
+    return { count: count.total, list: list.map((item: any) => locationService.formatLocation(item, viewer)) }
   },
 
   /**
