@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "bun": "1.4.4",
     "country-reverse-geocoding": "^0.2.2",
     "croner": "^10.0.1",
@@ -17,7 +17,7 @@
     "i18n-iso-countries": "^7.14.0",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.27.0",
-    "nodemailer": "^7.0.11",
+    "nodemailer": "^11.4.1",
     "selenium-webdriver": "^4.51.0",
     "web-push": "^3.6.7"
   },
