@@ -14,7 +14,8 @@ export const BACKUP_DIR = path.resolve(process.cwd(), process.env.BACKUP_DIR || 
 const IMG_DIR = 'img'
 
 // Seuls les noms produits ici sont acceptés (pas de chemin, pas de ..)
-export const BACKUP_NAME = /^a2urbex-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz$/
+export const BACKUP_NAME = /^a2urbex-(?:\d{4}-\d{2}-\d{2}-\d{4}\.sql|img-\d{4}-\d{2}-\d{2}-\d{4}\.tar)\.gz$/
+const isImages = (name: string) => name.startsWith('a2urbex-img-')
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const stamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
@@ -73,6 +74,10 @@ export const startDump = () => {
     '--quick',
     '--routines',
     '--triggers',
+    '--hex-blob',
+    '--default-character-set=utf8mb4',
+    // sinon la restauration exige les droits SUPER ; « loose » : ignoré par MariaDB
+    '--loose-set-gtid-purged=OFF',
     '--no-tablespaces',
     '--protocol=TCP',
     `--host=${host}`,
@@ -97,9 +102,9 @@ export const listBackups = () => {
     .filter((n) => BACKUP_NAME.test(n))
     .map((name) => {
       const st = fs.statSync(path.join(BACKUP_DIR, name))
-      return { name, size: st.size, date: st.mtime.toISOString() }
+      return { name, images: isImages(name), size: st.size, date: st.mtime.toISOString() }
     })
-    .sort((a, b) => (a.name < b.name ? 1 : -1))
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
 }
 
 /** Chemin d'une sauvegarde stockée, ou null si le nom est invalide ou absent. */
@@ -110,13 +115,12 @@ export const backupPath = (name: string) => {
   return file
 }
 
-/** Sauvegarde de nuit : écrit dans un .part puis renomme, et ne garde que les KEEP dernières. */
-export const runNightlyBackup = async () => {
+/** Écrit dans un .part puis renomme, et ne garde que les `keep` dernières du même type. */
+const store = async (name: string, start: () => Promise<Output>, keep: number) => {
   fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
-  const name = dumpName()
   const file = path.join(BACKUP_DIR, name)
   const part = `${file}.part`
-  const stream = await startDump()
+  const stream = await start()
   const ws = fs.createWriteStream(part, { mode: 0o600 })
   try {
     await new Promise<void>((resolve, reject) => {
@@ -125,8 +129,8 @@ export const runNightlyBackup = async () => {
       ws.on('finish', resolve)
       stream.pipe(ws)
     })
-    // fichier complet seulement si mysqldump s'est terminé sans erreur
-    if ((await stream.exited) !== 0) throw new Error('mysqldump failed')
+    // fichier complet seulement si la commande s'est terminée sans erreur
+    if ((await stream.exited) !== 0) throw new Error(`${name} failed`)
   } catch (e) {
     ws.destroy()
     fs.rmSync(part, { force: true })
@@ -134,7 +138,21 @@ export const runNightlyBackup = async () => {
   }
   fs.renameSync(part, file)
 
-  const old = listBackups().slice(KEEP)
+  const old = listBackups().filter((b) => b.images === isImages(name)).slice(keep)
   for (const b of old) fs.rmSync(path.join(BACKUP_DIR, b.name), { force: true })
   console.log(`[backup] nightly ${name} written${old.length ? `, ${old.length} old removed` : ''}`)
+}
+
+export const runNightlyBackup = () => store(dumpName(), startDump, KEEP)
+
+const folderSize = (dir: string): number =>
+  fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? folderSize(path.join(dir, e.name)) : e.isFile() ? fs.statSync(path.join(dir, e.name)).size : 0), 0)
+
+/** Une seule archive d'images gardée. Reportée si elle laisserait moins de 2 Go libres : le disque plein arrêterait la base. */
+export const runNightlyImages = async () => {
+  if (!fs.existsSync(imgRoot)) return
+  fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
+  const { bavail, bsize } = fs.statfsSync(BACKUP_DIR)
+  if (bavail * bsize - folderSize(imgRoot) < 2 * 1024 ** 3) throw new Error('skipped (not enough disk space)')
+  await store(imagesName(), startImages, 1)
 }

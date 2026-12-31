@@ -12,3 +12,9 @@
   <img src="https://img.shields.io/github/languages/code-size/a2urbex/api">
 </p>
 
+## Restore on a new server
+
+1. Copy the server `.env` file (not in the backup: `PASSWORD_SECRET` is needed to check the passwords of the database).
+2. `mysql -e 'CREATE DATABASE a2urbex CHARACTER SET utf8mb4'`
+3. `gunzip -c a2urbex-<date>.sql.gz | mysql a2urbex`
+4. From the API folder: `tar -xzf a2urbex-img-<date>.tar.gz`

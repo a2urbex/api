@@ -10,7 +10,7 @@ import dao from 'dao'
 import pinterestService, { PinterestJob, registry as pinterestRegistry } from 'service/pinterest'
 import { startImport, listImporters } from 'service/importers'
 import { startDedup, isDedupRunning } from 'service/dedup'
-import { runNightlyBackup } from 'service/backup'
+import { runNightlyBackup, runNightlyImages } from 'service/backup'
 import { pruneActivity } from 'service/activity'
 
 type Task = { key: string; label: string; window: [number, number]; run: () => Promise<void> }
@@ -110,6 +110,7 @@ const TASKS: Task[] = [
   { key: 'flickr', label: 'Flickr', window: DAY_WINDOW, run: runImporter('flickr') },
   { key: 'dedup', label: 'Dedup', window: EVENING_WINDOW, run: runDedup },
   { key: 'backup', label: 'Database backup', window: NIGHT_WINDOW, run: runNightlyBackup },
+  { key: 'backup-images', label: 'Images backup', window: NIGHT_WINDOW, run: runNightlyImages },
   // journal d'activité : lignes de plus de ACTIVITY_KEEP_DAYS jours (365 par défaut) supprimées
   { key: 'activity-prune', label: 'Activity log cleanup', window: NIGHT_WINDOW, run: pruneActivity },
 ]
