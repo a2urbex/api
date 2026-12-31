@@ -6,6 +6,7 @@ import dedup from './dedup'
 import exploration from './exploration'
 import favorite from './favorite'
 import friend from './friend'
+import image from './image'
 import importJob from './import'
 import location from './location'
 import note from './note'
@@ -24,6 +25,7 @@ export default {
   exploration,
   favorite,
   friend,
+  image,
   importJob,
   location,
   note,

@@ -9,12 +9,12 @@
 // - --dry-run prints counts and writes nothing (no DB insert, no image download)
 import config from 'config'
 import Db from '@core/Db'
+import utils from '@core/utils'
 import dao from 'dao'
 import categoryService from 'service/category'
 import geocoderService from 'service/geocoder'
 import { reportImport } from 'service/notify'
 import fs from 'fs/promises'
-import { randomUUID } from 'crypto'
 
 export const USER_AGENT = 'a2urbex-importer/1.0 (https://a2urbex.com; admin@a2urbex.com)'
 
@@ -76,18 +76,13 @@ export const stripHtml = (s?: string | null) =>
   (s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
 // Wikimedia refuse les téléchargements sans User-Agent identifiable : on n'utilise pas utils.downloadImage
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }
 const downloadImage = async (url: string): Promise<string | null> => {
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow' })
   if (!res.ok) throw new Error(`image HTTP ${res.status}`)
-  const ext = EXT[(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()]
-  if (!ext) return null
   const buf = new Uint8Array(await res.arrayBuffer())
   if (buf.byteLength < 1024) return null
   await fs.mkdir(config.path.location, { recursive: true })
-  const file = `${config.path.location}/${randomUUID()}.${ext}`
-  await fs.writeFile(file, buf)
-  return '/' + file.replace(/^\/+/, '')
+  return utils.storeImage(buf, config.path.location).catch(() => null)
 }
 
 const initDb = async () => {

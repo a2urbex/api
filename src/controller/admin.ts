@@ -22,6 +22,7 @@ import { hit, refund } from 'service/rateLimit'
 import { startDump, startImages, listBackups, backupPath, dumpName, imagesName } from 'service/backup'
 import { logActivity } from 'service/activity'
 import { SECURITY_ACTIONS } from 'service/security'
+import { getStats as getImageStats, startOptimize, getJob as getImageJob, deleteOrphans } from 'service/images'
 
 const admin = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -40,6 +41,9 @@ const ADMIN_ACTIONS: [RegExp, string][] = [
   [/^\/admin\/sources\/merge$/, 'Merged sources'],
   [/^\/admin\/sources(\/[^/]+)?$/, 'Edited sources'],
   [/^\/admin\/notify$/, 'Sent a notification'],
+  [/^\/admin\/images\/optimize$/, 'Started an image optimization'],
+  [/^\/admin\/images\/jobs\/[^/]+\/stop$/, 'Stopped an image optimization'],
+  [/^\/admin\/images\/orphans\/delete$/, 'Deleted orphan images'],
 ]
 admin.use('*', async (c, next) => {
   await next()
@@ -654,6 +658,82 @@ admin.get('/importers/jobs/:id/stream', ticketMiddleware, adminMiddleware, (c) =
     unsubStats()
     unsubLogs()
   })
+})
+
+/**
+ * GET /admin/images/stats
+ * @returns {{disk: {total, free, used}, images: {bytes, count}, orphans: {bytes, count}, last: {at, processed, failed, savedBytes, totalSavedBytes} | null}} bytes
+ */
+admin.get('/images/stats', authMiddleware, adminMiddleware, async (c) => c.json(await getImageStats()))
+
+/**
+ * POST /admin/images/optimize
+ * @description Resize and recompress the stored images, each original is deleted once its row points to the new file
+ * body @param {boolean} dryRun - Optional - only `false` writes anything
+ * @returns {{id: string}} progress on /admin/images/jobs/:id/stream
+ */
+admin.post('/images/optimize', authMiddleware, adminMiddleware, async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    return c.json({ id: startOptimize(body?.dryRun !== false).job.id })
+  } catch (e: any) {
+    throw new HTTPException(409, { message: e.message })
+  }
+})
+
+const imageJob = (c: any) => {
+  const job = getImageJob(c.req.param('id'))
+  if (!job) throw new HTTPException(404, { message: 'Job not found' })
+  return job
+}
+
+admin.get('/images/jobs/:id', authMiddleware, adminMiddleware, (c) => c.json(imageJob(c).snapshot()))
+
+admin.post('/images/jobs/:id/stop', authMiddleware, adminMiddleware, (c) => {
+  imageJob(c).aborted = true
+  return c.json({ ok: true })
+})
+
+/**
+ * GET /admin/images/jobs/:id/stream?ticket=
+ * @description SSE 'stats' snapshots until the job ends
+ */
+admin.get('/images/jobs/:id/stream', ticketMiddleware, adminMiddleware, (c) => {
+  const job = imageJob(c)
+  return streamSSE(c, async (stream) => {
+    let unsub = () => {}
+    let done = () => {}
+    stream.onAbort(() => {
+      unsub()
+      done()
+    })
+    let queue: Promise<unknown> = Promise.resolve()
+    await new Promise<void>((resolve) => {
+      done = resolve
+      unsub = job.subscribe((s) => {
+        queue = queue.then(() => stream.writeSSE({ event: 'stats', data: JSON.stringify(s) })).catch(() => {})
+        if (s.state !== 'running') queue.then(() => resolve())
+      })
+    })
+    await queue
+    unsub()
+  })
+})
+
+/**
+ * POST /admin/images/orphans/delete
+ * @description Delete the files of img/locations and img/users that no row references
+ * body @param {true} confirm
+ * @returns {{deleted: number, freedBytes: number}}
+ */
+admin.post('/images/orphans/delete', authMiddleware, adminMiddleware, async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  if (body?.confirm !== true) throw new HTTPException(400, { message: 'Confirmation required' })
+  try {
+    return c.json(await deleteOrphans())
+  } catch (e: any) {
+    throw new HTTPException(409, { message: e.message })
+  }
 })
 
 /**

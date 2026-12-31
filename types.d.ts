@@ -81,3 +81,13 @@ interface Favorite {
   count: number
   users?: string[]
 }
+
+declare module 'bun' {
+  class Image {
+    constructor(input: ArrayBufferView | ArrayBuffer | Blob, opts?: { maxPixels?: number; autoOrient?: boolean })
+    metadata(): Promise<{ width: number; height: number; format: string }>
+    resize(width: number, height?: number, opts?: { fit?: 'fill' | 'inside'; withoutEnlargement?: boolean }): Image
+    webp(opts?: { quality?: number; lossless?: boolean }): Image
+    bytes(): Promise<Uint8Array>
+  }
+}

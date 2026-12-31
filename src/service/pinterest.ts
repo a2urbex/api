@@ -4,7 +4,7 @@ import dao from 'dao'
 import config from 'config'
 import fs from 'fs'
 import path from 'path'
-import { randomUUID } from 'crypto'
+import utils from '@core/utils'
 import geocoderService from './geocoder'
 import categoryService from './category'
 import { reportImport } from './notify'
@@ -595,10 +595,7 @@ const pinterestService = {
         job.skipped++
         return
       }
-      const imgName = `${randomUUID()}${ext}`
-      const imgDest = path.join(config.path.location, imgName)
-
-      fs.writeFileSync(imgDest, new Uint8Array(await imgResponse.arrayBuffer()))
+      const image = await utils.storeImage(new Uint8Array(await imgResponse.arrayBuffer()), config.path.location)
 
       const rawText = item.description ?? item.unified_user_note ?? ''
 
@@ -631,7 +628,7 @@ const pinterestService = {
       description = item.description?.substring(0, 250) ?? null
 
       if (lat && lon && (await dao.location.findInvalidNear(lat, lon))) {
-        fs.unlinkSync(imgDest)
+        await utils.deleteImage(image)
         job.skipped++
         job.log(`Pin ${pid} matches an invalid point, skipping.`)
         return
@@ -648,7 +645,7 @@ const pinterestService = {
         lon,
         name,
         description,
-        `/${path.join(config.path.location, imgName)}`,
+        image,
         country?.id ?? null,
         category?.id ?? null,
       )

@@ -4,6 +4,10 @@ import * as fs from 'node:fs/promises'
 
 import config from 'config'
 
+export const IMAGE_MAX_SIDE = 1600
+const IMAGE_QUALITY = 80
+const IMAGE_MAX_PIXELS = 100_000_000
+
 const utils = {
   generateRandomString: (length: number, charset: string = 'abcdefghijklmnopqrstuvwxyz0123456789') => {
     const result: string[] = []
@@ -61,12 +65,24 @@ const utils = {
     return types[type]
   },
 
+  optimizeImage: (input: Uint8Array | ArrayBuffer) =>
+    new Bun.Image(input, { maxPixels: IMAGE_MAX_PIXELS })
+      .resize(IMAGE_MAX_SIDE, IMAGE_MAX_SIDE, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: IMAGE_QUALITY })
+      .bytes(),
+
+  storeImage: async (input: Uint8Array | ArrayBuffer, path: string) => {
+    const out = await utils.optimizeImage(input)
+    const imgPath = `${path}/${utils.generateRandomString(16)}.webp`
+    await fs.writeFile(imgPath, out)
+    return '/' + imgPath
+  },
+
   saveImage: async (img: any, path: string) => {
     const imgType = utils.getImageExtension(img.type)
     if (!imgType) throw new HTTPException(422, { message: 'Unauthorized image format' })
 
     if (typeof img?.size === 'number' && img.size > 10 * 1024 * 1024) throw new HTTPException(413, { message: 'File too large' })
-    const imgPath = `${path}/${utils.generateRandomString(16)}.${imgType}`
     const buffer = await img.arrayBuffer()
     // le type annoncé vient du navigateur : on vérifie la signature réelle du fichier (PNG ou JPEG)
     const b = new Uint8Array(buffer.slice(0, 8))
@@ -74,8 +90,12 @@ const utils = {
     const isJpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
     if (!(imgType === 'png' ? isPng : isJpeg)) throw new HTTPException(422, { message: 'Unauthorized image format' })
 
+    const out = await utils.optimizeImage(buffer).catch(() => {
+      throw new HTTPException(422, { message: 'Unreadable image' })
+    })
+    const imgPath = `${path}/${utils.generateRandomString(16)}.webp`
     try {
-      await fs.writeFile(imgPath, buffer)
+      await fs.writeFile(imgPath, out)
     } catch (e) {
       console.log(e)
       throw new HTTPException(500, { message: 'Error uploading image' })
@@ -84,29 +104,16 @@ const utils = {
     return '/' + imgPath
   },
 
-  // Downloads a remote image to the given path and returns a stored relative path
-  // (e.g. "/img/locations/abc123.jpeg"), or null if the URL is unreachable or
-  // points at an unsupported format. Never throws — failures are non-fatal.
+  // Downloads a remote image, stores it optimized and returns its relative path
+  // (e.g. "/img/locations/abc123.webp"), or null if unreachable or not an image. Never throws.
   downloadImage: async (url: string, path: string): Promise<string | null> => {
     try {
       if (!/^https?:\/\//i.test(url)) return null
       const res = await fetch(url, { redirect: 'follow' })
       if (!res.ok) return null
-
-      const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-      let ext = utils.getImageExtension(contentType)
-      if (!ext) {
-        const m = url.split('?')[0].match(/\.(png|jpe?g)$/i)
-        if (m) ext = m[1].toLowerCase() === 'jpg' ? 'jpg' : (m[1].toLowerCase() as any)
-      }
-      if (!ext) return null
-
       const buf = new Uint8Array(await res.arrayBuffer())
       if (!buf.byteLength) return null
-
-      const imgPath = `${path}/${utils.generateRandomString(16)}.${ext}`
-      await fs.writeFile(imgPath, buf)
-      return '/' + imgPath
+      return await utils.storeImage(buf, path)
     } catch (_) {
       return null
     }

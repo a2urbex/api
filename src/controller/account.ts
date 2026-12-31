@@ -149,19 +149,6 @@ account.put('/', async (c) => {
 
   const userData = await dao.user.get(user.id)
 
-  let image: string | null = null
-  let banner: string | null = null
-
-  if (body.image) {
-    if (userData.image) await utils.deleteImage(userData.image)
-    image = await utils.saveImage(body.image, config.path.user)
-  }
-
-  if (body.banner) {
-    if (userData.banner) await utils.deleteImage(userData.banner)
-    banner = await utils.saveImage(body.banner, config.path.user)
-  }
-
   // Liens de profil : une vraie adresse YouTube en https, des pseudos simples pour TikTok et Instagram
   // (un « javascript:… » dans le lien serait exécuté au clic chez la personne qui visite le profil)
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -175,7 +162,11 @@ account.put('/', async (c) => {
   const tiktok = handle(body.tiktok, 'TikTok')
   const instagram = handle(body.instagram, 'Instagram')
 
+  const image = body.image ? await utils.saveImage(body.image, config.path.user) : null
+  const banner = body.banner ? await utils.saveImage(body.banner, config.path.user) : null
   await dao.user.update(user.id, body.about, youtube, tiktok, instagram, image, banner)
+  if (image) await utils.deleteImage(userData.image)
+  if (banner) await utils.deleteImage(userData.banner)
   if (body.hideActivity !== undefined) await dao.user.setHideActivity(user.id, body.hideActivity === 'true')
 
   if (body.isPrivate !== undefined) await dao.user.setPrivate(user.id, body.isPrivate === 'true')

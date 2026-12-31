@@ -275,16 +275,13 @@ location.put('/:id', locationMiddleware, async (c) => {
     countryId = country?.id
   }
 
-  let image = loc.image
-  if (body.image) {
-    await utils.deleteImage(image)
-    image = await utils.saveImage(body.image, config.path.location)
-  }
+  const image = body.image ? await utils.saveImage(body.image, config.path.location) : loc.image
 
   // le formulaire n'envoie pas la description : absente = inchangée (vide = effacée)
   const description = body.description === undefined ? loc.description : body.description
 
   await dao.location.update(id, body.name, description, image, body.lat, body.lon, body.categoryId, countryId)
+  if (body.image) await utils.deleteImage(loc.image)
 
   const changed = [
     body.name !== loc.name && 'name',
@@ -352,8 +349,8 @@ location.delete('/:id', locationMiddleware, async (c) => {
 
   const loc = await dao.location.getRaw(id)
 
-  await utils.deleteImage(loc.image)
   await dao.location.delete(id)
+  await utils.deleteImage(loc.image)
   await dao.favorite.removeLocationEverywhere(id)
   logActivity(c, user.id, 'location_delete', { type: 'location', id, label: loc.name }, loc.user_id !== user.id ? { ownerId: loc.user_id } : null)
 
