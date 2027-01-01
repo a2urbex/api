@@ -33,6 +33,9 @@ location.get('/:id{[0-9a-z]{24,}}', async (c) => {
   return c.json(locationService.formatLocation(item, scope))
 })
 
+let total: Promise<number>
+let totalAt = 0
+
 /**
  * GET /location/count
  * @description Public endpoint returning the total number of locations
@@ -40,8 +43,12 @@ location.get('/:id{[0-9a-z]{24,}}', async (c) => {
  * @returns {{ total: number }}
  */
 location.get('/count', async (c) => {
-  const row = await dao.location.getCount({})
-  return c.json({ total: row?.total ?? 0 })
+  if (Date.now() - totalAt > 5 * 60_000) {
+    totalAt = Date.now()
+    total = dao.location.getCount({}).then((row: any) => row?.total ?? 0)
+    total.catch(() => (totalAt = 0))
+  }
+  return c.json({ total: await total })
 })
 
 /**

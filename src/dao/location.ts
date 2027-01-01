@@ -187,7 +187,8 @@ const location = {
     const [WHERE, params] = location.getFilters(filters)
     const [JOIN, joinParams] = statusJoin(filters.statusScope)
 
-    const sql = `SELECT COUNT(DISTINCT l.id) total FROM location l LEFT JOIN favorite_location fl ON fl.location_id = l.id ${JOIN} WHERE 1 ${WHERE} AND l.dedup_removed_at IS NULL`
+    const FAVORITE = filters.favoriteId ? 'LEFT JOIN favorite_location fl ON fl.location_id = l.id' : ''
+    const sql = `SELECT COUNT(DISTINCT l.id) total FROM location l ${FAVORITE} ${JOIN} WHERE 1 ${WHERE} AND l.dedup_removed_at IS NULL`
 
     return db.query(sql, [...joinParams, ...params], 0)
   },
