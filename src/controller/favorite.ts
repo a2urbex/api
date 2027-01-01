@@ -51,12 +51,10 @@ favorite.get('/summary', async (c) => {
   const user = c.get('user')
 
   const data = await dao.favorite.getList(user.id)
-  const list = data
-    .map((item: any) => {
-      item.id = utils.encrypt(item.id.toString(), 'favorite')
-      return item
-    })
-    .filter((item: any) => !item.disabled)
+  const list = data.map((item: any) => {
+    item.id = utils.encrypt(item.id.toString(), 'favorite')
+    return item
+  })
 
   return c.json(list)
 })
