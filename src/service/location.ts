@@ -6,6 +6,8 @@ import { displayLine, locate, sections, simplify, type Route } from 'service/rou
 
 const EARTH_R = 6371000
 const MAX_ALONG = 5000 // même limite que l'ajout à une liste
+const MAX_WORLD = 3000 // au-delà, la carte du monde reçoit des groupes et non des points
+const CELL_PX = 32
 const toRad = (d: number) => (d * Math.PI) / 180
 
 const zoneBbox = (zone: Zone): [number, number, number, number] => {
@@ -17,6 +19,15 @@ const zoneBbox = (zone: Zone): [number, number, number, number] => {
   const lats = zone.points.map((p) => p[0])
   const lons = zone.points.map((p) => p[1])
   return [Math.min(...lats), Math.min(...lons), Math.max(...lats), Math.max(...lons)]
+}
+
+// Groupe posé près du centre de sa case : deux voisins ne se recouvrent pas
+const cellPoint = (c: { x: number; y: number; lat: number; lon: number }, zoom: number) => {
+  const k = (256 * 2 ** zoom) / CELL_PX
+  const near = (v: number, cell: number) => Math.min(cell + 0.6, Math.max(cell + 0.4, v))
+  const x = near(((Number(c.lon) + 180) / 360) * k, Number(c.x))
+  const y = near((0.5 - Math.log(Math.tan(Math.PI / 4 + toRad(Number(c.lat)) / 2)) / (2 * Math.PI)) * k, Number(c.y))
+  return { lat: (2 * Math.atan(Math.exp((0.5 - y / k) * 2 * Math.PI)) - Math.PI / 2) * (180 / Math.PI), lon: (x / k) * 360 - 180 }
 }
 
 const inZone = (zone: Zone, lat: number, lon: number) => {
@@ -107,6 +118,28 @@ const locationService = {
       return item ? [{ ...locationService.formatLocation(item, filters.statusScope), offRouteM: Math.round(k.off), routeM: Math.round(k.at) }] : []
     })
     return { count: near.length, truncated: near.length > MAX_ALONG, route: { points: displayLine(route.points), distanceM: Math.round(route.distance) }, list }
+  },
+
+  /** Carte sans pays choisi : groupes comptés par la base, ou vrais points si le cadre en contient peu */
+  getWorld: async (user: User, filters: SearchFilters, bbox: [number, number, number, number], zoom: number) => {
+    filters.statusScope = await locationService.statusScope(user)
+    await locationService.restrictOwners(user, filters)
+    filters.bbox = bbox
+
+    const cells = (await dao.location.getCells(filters, zoom, CELL_PX)).map((c) => ({ n: Number(c.n), ...cellPoint(c, zoom) }))
+    const count = cells.reduce((sum, c) => sum + c.n, 0)
+    if (count > MAX_WORLD) return { count, cells }
+
+    const list = count ? await dao.location.getList(filters, user.id) : []
+    return { count, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
+  },
+
+  /** [sud, ouest, nord, est] ramené au monde affichable (Mercator s'arrête à 85°) */
+  parseBbox: (bbox: any): [number, number, number, number] | null => {
+    if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite)) return null
+    const clamp = (v: number, max: number) => Math.min(max, Math.max(-max, v))
+    const out: [number, number, number, number] = [clamp(bbox[0], 85), clamp(bbox[1], 180), clamp(bbox[2], 85), clamp(bbox[3], 180)]
+    return out[0] < out[2] && out[1] < out[3] ? out : null
   },
 
   parseZone: (zone: any): Zone | null => {

@@ -169,6 +169,20 @@ const location = {
     return db.query(sql, [...joinParams, ...params])
   },
 
+  // Groupes de la carte du monde : une case = `cell` pixels à ce zoom (projection Mercator, comme la carte)
+  getCells: (filters: SearchFilters, zoom: number, cell: number): Promise<{ x: number; y: number; n: number; lat: number; lon: number }[]> => {
+    const [WHERE, params] = location.getFilters(filters)
+    const [JOIN, joinParams] = statusJoin(filters.statusScope)
+    const k = (256 * 2 ** zoom) / cell
+    const sql = `
+      SELECT FLOOR((l.lon + 180) / 360 * ?) x, FLOOR((0.5 - LN(TAN(PI() / 4 + RADIANS(l.lat) / 2)) / (2 * PI())) * ?) y,
+        COUNT(DISTINCT l.id) n, AVG(l.lat) lat, AVG(l.lon) lon
+      FROM location l ${JOIN}
+      WHERE 1 ${WHERE} AND l.dedup_removed_at IS NULL
+      GROUP BY x, y`
+    return db.query(sql, [k, k, ...joinParams, ...params])
+  },
+
   getCount: (filters: SearchFilters) => {
     const [WHERE, params] = location.getFilters(filters)
     const [JOIN, joinParams] = statusJoin(filters.statusScope)
