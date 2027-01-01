@@ -1,5 +1,6 @@
 // Daily automatic runs at random times:
-// - day (07:00-15:00): Pinterest, Wikidata, Wikimedia Commons, Flickr — each at its own random minute
+// - night (00:00-02:00): Pinterest, its Chrome slows the whole server down; before the backups
+// - day (07:00-15:00): Wikidata, Wikimedia Commons, Flickr — each at its own random minute
 // - late afternoon (16:30-18:30): dedup, always after the imports (waits if one is still running)
 // - night (02:00-05:00): database backup into BACKUP_DIR, last BACKUP_KEEP kept; activity log cleanup
 // Times are drawn again every day. Reports go to admins only (admin_system channel).
@@ -15,6 +16,7 @@ import { pruneActivity } from 'service/activity'
 
 type Task = { key: string; label: string; window: [number, number]; run: () => Promise<void> }
 
+const PINTEREST_WINDOW: [number, number] = [0, 2]
 const DAY_WINDOW: [number, number] = [7, 15]
 const EVENING_WINDOW: [number, number] = [16.5, 18.5]
 const NIGHT_WINDOW: [number, number] = [2, 5]
@@ -104,7 +106,7 @@ const runDedup = async () => {
 }
 
 const TASKS: Task[] = [
-  { key: 'pinterest', label: 'Pinterest', window: DAY_WINDOW, run: runPinterest },
+  { key: 'pinterest', label: 'Pinterest', window: PINTEREST_WINDOW, run: runPinterest },
   { key: 'wikidata', label: 'Wikidata', window: DAY_WINDOW, run: runImporter('wikidata') },
   { key: 'commons', label: 'Wikimedia Commons', window: DAY_WINDOW, run: runImporter('commons') },
   { key: 'flickr', label: 'Flickr', window: DAY_WINDOW, run: runImporter('flickr') },
