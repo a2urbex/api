@@ -15,7 +15,7 @@ export const CHANNELS: Record<Channel, { label: string; critical: boolean; audie
   admin_security: { label: 'Security alerts', critical: true, audience: 'admin', defaultOn: () => true },
   // new spots: on for admins, opt-in for superusers
   users_news: { label: 'New spots', critical: false, audience: 'staff', defaultOn: (roles) => roles.includes('ROLE_ADMIN') },
-  outings: { label: 'Outings', critical: false, audience: 'all', defaultOn: () => true },
+  outings: { label: 'Explorations', critical: false, audience: 'all', defaultOn: () => true },
 }
 
 // Services push connus : évite que le serveur envoie des requêtes vers une URL arbitraire
