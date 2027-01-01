@@ -14,6 +14,8 @@ export default class Db {
       password: this.opts.password,
       connectionLimit: this.opts.connectionLimit,
       port: this.opts.port,
+      // sinon connexion refusée après chaque redémarrage de MySQL ; sans risque sur la même machine, jamais à travers le réseau
+      allowPublicKeyRetrieval: ['localhost', '127.0.0.1', '::1'].includes(this.opts.host),
       // un objet JSON passé en paramètre ne doit jamais devenir `col` = valeur (contournement des WHERE)
       stringifyObjects: true,
     })
