@@ -289,7 +289,7 @@ const loginAndGetCookies = async (email: string, password: string): Promise<Pint
       driver, // ← return the live driver instead of quitting
     }
   } catch (error) {
-    await driver.quit()
+    await driver.quit().catch(() => {})
     throw error
   }
   // NOTE: no finally quit — driver stays alive for API calls

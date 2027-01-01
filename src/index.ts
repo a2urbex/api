@@ -107,6 +107,9 @@ app.route('/exploration', exploration)
 app.route('/push', push)
 app.route('/client-error', clientError)
 
+// Selenium laisse échapper une erreur quand Chromedriver s'arrête : sans ceci, toute l'API tombe avec lui
+process.on('unhandledRejection', (e: any) => console.error('[unhandled]', e?.stack || e))
+
 // Daily automatic runs at random times (Pinterest, importers, then dedup in the evening)
 startScheduler()
 
