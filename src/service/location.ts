@@ -7,7 +7,8 @@ import { displayLine, locate, sections, simplify, type Route } from 'service/rou
 const EARTH_R = 6371000
 const MAX_ALONG = 5000 // même limite que l'ajout à une liste
 const MAX_WORLD = 3000 // au-delà, la carte du monde reçoit des groupes et non des points
-const CELL_PX = 32
+const CELL_PX = 6
+const GROUP_PX = 44 // distance minimale entre deux groupes à l'écran
 const toRad = (d: number) => (d * Math.PI) / 180
 
 const zoneBbox = (zone: Zone): [number, number, number, number] => {
@@ -21,13 +22,33 @@ const zoneBbox = (zone: Zone): [number, number, number, number] => {
   return [Math.min(...lats), Math.min(...lons), Math.max(...lats), Math.max(...lons)]
 }
 
-// Groupe posé près du centre de sa case : deux voisins ne se recouvrent pas
-const cellPoint = (c: { x: number; y: number; lat: number; lon: number }, zoom: number) => {
-  const k = (256 * 2 ** zoom) / CELL_PX
-  const near = (v: number, cell: number) => Math.min(cell + 0.6, Math.max(cell + 0.4, v))
-  const x = near(((Number(c.lon) + 180) / 360) * k, Number(c.x))
-  const y = near((0.5 - Math.log(Math.tan(Math.PI / 4 + toRad(Number(c.lat)) / 2)) / (2 * Math.PI)) * k, Number(c.y))
-  return { lat: (2 * Math.atan(Math.exp((0.5 - y / k) * 2 * Math.PI)) - Math.PI / 2) * (180 / Math.PI), lon: (x / k) * 360 - 180 }
+type Cell = { n: number; id: number; lat: number; lon: number }
+
+/** Regroupe les cases de proche en proche, la plus dense d'abord : le groupe est posé sur elle, donc jamais en grille */
+export const groupCells = (cells: Cell[], zoom: number, radius = GROUP_PX) => {
+  const k = (256 * 2 ** zoom) / radius
+  const points = cells
+    .map((c) => ({ ...c, x: ((c.lon + 180) / 360) * k, y: (0.5 - Math.log(Math.tan(Math.PI / 4 + toRad(c.lat) / 2)) / (2 * Math.PI)) * k, done: false }))
+    .sort((a, b) => b.n - a.n || a.id - b.id)
+  const buckets = new Map<string, typeof points>()
+  for (const p of points) {
+    const key = `${Math.floor(p.x)}:${Math.floor(p.y)}`
+    buckets.get(key)?.push(p) ?? buckets.set(key, [p])
+  }
+  const groups: Cell[] = []
+  for (const p of points) {
+    if (p.done) continue
+    let n = 0
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const q of buckets.get(`${Math.floor(p.x) + dx}:${Math.floor(p.y) + dy}`) || []) {
+        if (q.done || Math.hypot(q.x - p.x, q.y - p.y) > 1) continue
+        q.done = true
+        n += q.n
+      }
+    }
+    groups.push({ n, id: p.id, lat: p.lat, lon: p.lon })
+  }
+  return groups
 }
 
 const inZone = (zone: Zone, lat: number, lon: number) => {
@@ -126,12 +147,24 @@ const locationService = {
     await locationService.restrictOwners(user, filters)
     filters.bbox = bbox
 
-    const cells = (await dao.location.getCells(filters, zoom, CELL_PX)).map((c) => ({ n: Number(c.n), ...cellPoint(c, zoom) }))
-    const count = cells.reduce((sum, c) => sum + c.n, 0)
-    if (count > MAX_WORLD) return { count, cells }
+    const found = (await dao.location.getCells(filters, zoom, CELL_PX)).map((c) => {
+      // la case prend la place d'un de ses spots dont le type est connu : l'icône affichée est alors au bon endroit
+      const [icon, lat, lon] = c.typed ? c.typed.split(',') : [undefined, c.lat, c.lon]
+      return { n: Number(c.n), id: c.id, lat: Number(lat), lon: Number(lon), icon }
+    })
+    const count = found.reduce((sum, c) => sum + c.n, 0)
+    const grouped = count > MAX_WORLD
+    const groups = grouped ? groupCells(found, zoom) : []
+    const digits = zoom < 8 ? 4 : 5
+    const world = grouped && {
+      cells: groups.filter((g) => g.n > 1).map(({ n, lat, lon }) => ({ n, lat, lon })),
+      dots: found.map((c) => [+c.lat.toFixed(digits), +c.lon.toFixed(digits), c.n, ...(c.icon ? [c.icon] : [])]),
+    }
+    // un spot isolé est envoyé tel quel : un groupe de 1 n'a pas de sens
+    if (grouped) filters.ids = groups.filter((g) => g.n === 1).map((g) => g.id)
 
-    const list = count ? await dao.location.getList(filters, user.id) : []
-    return { count, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
+    const list = count && (!grouped || filters.ids!.length) ? await dao.location.getList(filters, user.id) : []
+    return { count, ...world, list: list.map((item: any) => locationService.formatLocation(item, filters.statusScope)) }
   },
 
   /** [sud, ouest, nord, est] ramené au monde affichable (Mercator s'arrête à 85°) */

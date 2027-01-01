@@ -174,22 +174,22 @@ location.post('/map', async (c) => {
 
 /**
  * POST /location/world
- * @description Map without a country: counted groups, or the real spots when the frame holds few of them.
- * Same filters as /map, except countries.
+ * @description Spots of the visible frame: counted groups plus the spots standing alone, or only real spots when it holds few of them.
+ * Same filters as /map, countries optional.
  *
  * body @param {[number, number, number, number]} bbox - south, west, north, east
  * body @param {number} zoom - Map zoom, 0 to 19
  *
- * @returns {{count: number, cells?: {n: number, lat: number, lon: number}[], list?: Location[]}}
+ * @returns {{count: number, cells?: {n: number, lat: number, lon: number}[], dots?: [lat: number, lon: number, n: number, icon?: string][], list: Location[]}}
  */
 location.post('/world', async (c) => {
   const user = c.get('user')
-  const { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo, bbox, zoom } = await c.req.json()
+  const { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo, bbox, zoom } = await c.req.json()
 
   const frame = locationService.parseBbox(bbox)
   if (!frame || !Number.isInteger(zoom) || zoom < 0 || zoom > 19) throw new HTTPException(400, { message: 'Invalid request' })
 
-  const filters = { string, categories, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
+  const filters = { string, categories, countries, sources, excludedSources, showInvalid, statuses, ratings, dateFrom, dateTo }
   return c.json(await locationService.getWorld(user, filters, frame, zoom))
 })
 

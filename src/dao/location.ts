@@ -170,14 +170,17 @@ const location = {
   },
 
   // Groupes de la carte du monde : une case = `cell` pixels à ce zoom (projection Mercator, comme la carte)
-  getCells: (filters: SearchFilters, zoom: number, cell: number): Promise<{ x: number; y: number; n: number; lat: number; lon: number }[]> => {
+  // Position d'un vrai spot de la case, pas la moyenne : dans une zone dense, les moyennes s'alignent en grille
+  getCells: (filters: SearchFilters, zoom: number, cell: number): Promise<{ x: number; y: number; n: number; id: number; lat: number; lon: number; typed: string | null }[]> => {
     const [WHERE, params] = location.getFilters(filters)
     const [JOIN, joinParams] = statusJoin(filters.statusScope)
     const k = (256 * 2 ** zoom) / cell
     const sql = `
       SELECT FLOOR((l.lon + 180) / 360 * ?) x, FLOOR((0.5 - LN(TAN(PI() / 4 + RADIANS(l.lat) / 2)) / (2 * PI())) * ?) y,
-        COUNT(DISTINCT l.id) n, AVG(l.lat) lat, AVG(l.lon) lon
+        COUNT(DISTINCT l.id) n, MIN(l.id) id, ANY_VALUE(l.lat) lat, ANY_VALUE(l.lon) lon,
+        MAX(CONCAT(tc.icon, ',', l.lat, ',', l.lon)) typed
       FROM location l ${JOIN}
+      LEFT JOIN category tc ON tc.id = l.category_id
       WHERE 1 ${WHERE} AND l.dedup_removed_at IS NULL
       GROUP BY x, y`
     return db.query(sql, [k, k, ...joinParams, ...params])
